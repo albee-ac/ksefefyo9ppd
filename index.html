@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZVON Accessories｜手作飾品・選品・客製飾品・婚禮小物</title>
+<meta name="description" content="ZVON Accessories 手作飾品與選品。耳環、項鍊、手鍊、髮飾、客製飾品與婚禮小物，滿 NT$1,000 免運，7-11、全家超商取貨。">
+<meta property="og:title" content="ZVON Accessories｜手作飾品・選品">
+<meta property="og:description" content="手作飾品｜選品｜客製飾品｜婚禮小物。滿 NT$1,000 免運。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="images/og.jpg">
+<meta name="theme-color" content="#F6F2EC">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="announce" class="announce"></div>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <button class="icon-btn menu-btn" id="menuBtn" aria-label="選單">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <a href="#/" class="logo" id="logo" aria-label="ZVON 首頁"></a>
+    <nav class="main-nav" id="mainNav">
+      <a href="#/shop">所有商品</a>
+      <a href="#/shop/new">新品</a>
+      <a href="#/shop/客製・婚禮小物">客製・婚禮小物</a>
+      <a href="#/guide">購物說明</a>
+      <a href="#/about">關於 ZVON</a>
+    </nav>
+    <div class="header-actions">
+      <a href="#/account" class="icon-btn" aria-label="會員">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+      </a>
+      <a href="#/cart" class="icon-btn cart-btn" aria-label="購物車">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+        <span class="badge" id="cartCount" hidden>0</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="app" class="app"><div class="loading">載入中…</div></main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div>
+      <div class="footer-logo" id="footerLogo"></div>
+      <p class="muted" id="footerDesc"></p>
+    </div>
+    <div class="footer-links">
+      <a href="#/guide">購物說明</a>
+      <a href="#/guide#shipping">運送方式</a>
+      <a href="#/privacy">隱私權政策</a>
+      <a href="#/account">訂單查詢</a>
+    </div>
+    <div class="footer-links" id="footerSocial"></div>
+  </div>
+  <p class="copyright wrap" id="copyright"></p>
+</footer>
+
+<div id="toast" class="toast" role="status"></div>
+<div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

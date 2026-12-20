@@ -1,0 +1,35 @@
+rules_version = '2';
+
+// ZVON 官網 Storage 安全規則（只有 config.js 的 useStorage 設為 true 才需要）
+// 貼到 Firebase 主控台 → Storage → 規則 → 發布
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+    function isImage(maxMB) {
+      return request.resource.size < maxMB * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // 商品圖、網站圖：所有人可看，只有管理員可上傳
+    match /products/{file} {
+      allow read: if true;
+      allow write: if isAdmin() && isImage(8);
+    }
+    match /site/{file} {
+      allow read: if true;
+      allow write: if isAdmin() && isImage(8);
+    }
+
+    // 付款截圖：訂單存在才能上傳；不能列出資料夾，只有知道完整路徑的人可讀
+    match /payments/{orderId}/{file} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isImage(5)
+        && firestore.exists(/databases/(default)/documents/orders/$(orderId));
+      allow delete: if isAdmin();
+    }
+  }
+}

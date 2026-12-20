@@ -1,0 +1,108 @@
+rules_version = '2';
+
+// ZVON 官網 Firestore 安全規則
+// 貼到 Firebase 主控台 → Firestore Database → 規則 → 發布
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function site() { return get(/databases/$(database)/documents/config/site).data; }
+    function product(id) { return get(/databases/$(database)/documents/products/$(id)).data; }
+
+    // ---- 單一商品明細：價格必須等於資料庫裡的售價，且商品為上架中 ----
+    function itemOk(items, i) {
+      return items.size() <= i || (
+        items[i].keys().hasOnly(['id', 'name', 'price', 'qty', 'option'])
+        && items[i].id is string
+        && items[i].qty is int && items[i].qty >= 1 && items[i].qty <= 99
+        && items[i].option is string && items[i].option.size() <= 40
+        && items[i].price == product(items[i].id).price
+        && items[i].name == product(items[i].id).name
+        && product(items[i].id).active != false
+      );
+    }
+    function line(items, i) { return items.size() <= i ? 0 : items[i].price * items[i].qty; }
+    function itemsOk(it) {
+      return itemOk(it, 0) && itemOk(it, 1) && itemOk(it, 2) && itemOk(it, 3) && itemOk(it, 4)
+          && itemOk(it, 5) && itemOk(it, 6) && itemOk(it, 7) && itemOk(it, 8) && itemOk(it, 9);
+    }
+    function itemsSum(it) {
+      return line(it, 0) + line(it, 1) + line(it, 2) + line(it, 3) + line(it, 4)
+           + line(it, 5) + line(it, 6) + line(it, 7) + line(it, 8) + line(it, 9);
+    }
+
+    // ---- 新訂單驗證：金額、運費、編號都在伺服器端重新檢查 ----
+    function validOrder(o) {
+      let s = site();
+      return o.keys().hasOnly(['userId', 'customer', 'shipping', 'payment', 'items', 'subtotal',
+                               'shippingFee', 'total', 'note', 'status', 'no', 'createdAt', 'updatedAt'])
+        && o.status == 'pending'
+        && (o.userId == null || (signedIn() && o.userId == request.auth.uid))
+        && o.payment in ['bank', 'linepay']
+        && o.customer.keys().hasOnly(['name', 'phone', 'email'])
+        && o.customer.name is string && o.customer.name.size() > 0 && o.customer.name.size() <= 40
+        && o.customer.phone is string && o.customer.phone.matches('^09[0-9]{8}$')
+        && o.customer.email is string && o.customer.email.size() <= 120
+        && o.shipping.keys().hasOnly(['method', 'storeName', 'storeId'])
+        && o.shipping.method in ['711', 'family']
+        && o.shipping.storeName is string && o.shipping.storeName.size() > 0 && o.shipping.storeName.size() <= 60
+        && o.shipping.storeId is string && o.shipping.storeId.size() <= 20
+        && o.note is string && o.note.size() <= 500
+        && o.items is list && o.items.size() >= 1 && o.items.size() <= 10
+        && itemsOk(o.items)
+        && o.subtotal is int && o.subtotal == itemsSum(o.items)
+        && o.shippingFee == (o.subtotal >= s.freeShippingThreshold ? 0 : s.shippingFees[o.shipping.method])
+        && o.total == o.subtotal + o.shippingFee
+        && o.no == getAfter(/databases/$(database)/documents/counters/orders).data.value
+        && o.createdAt == request.time && o.updatedAt == request.time;
+    }
+
+    // ---- 顧客回報付款：只能改付款回報欄位 ----
+    function validReport() {
+      let n = request.resource.data;
+      return resource.data.status in ['pending', 'reported']
+        && n.diff(resource.data).affectedKeys().hasOnly(['payReport', 'status', 'updatedAt'])
+        && n.status == 'reported'
+        && n.updatedAt == request.time
+        && n.payReport.keys().hasOnly(['last5', 'paidAt', 'amount', 'msg', 'at', 'proofUrl'])
+        && n.payReport.last5 is string && n.payReport.last5.size() <= 5
+        && n.payReport.msg is string && n.payReport.msg.size() <= 300
+        && n.payReport.proofUrl is string && n.payReport.proofUrl.size() <= 1000;
+    }
+
+    match /products/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /config/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;            // 只能從 Firebase 主控台新增管理員
+    }
+    match /members/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read: if isAdmin();
+    }
+    match /counters/orders {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['value']) && request.resource.data.value == 1001;
+      allow update: if request.resource.data.keys().hasOnly(['value'])
+                    && request.resource.data.value == resource.data.value + 1;
+      allow delete: if isAdmin();          // 管理員可重設訂單編號
+    }
+    match /orders/{id} {
+      // 訂單 ID 是 20 碼隨機字串，知道連結的人才看得到單筆訂單；不能列出別人的訂單
+      allow get: if true;
+      allow list: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if validOrder(request.resource.data);
+      allow update: if isAdmin() || validReport();
+      allow delete: if isAdmin();
+    }
+  }
+}
