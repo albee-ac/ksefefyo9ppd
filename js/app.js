@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { DEMO, qtyByProduct } from './db.js';
+import { DEMO, PWD_MIN, qtyByProduct } from './db.js';
 import { $, $$, esc, money, SHIP, PAY, STATUS, fmtDate, safeUrl, toast, authError, S, shippingFee, app, route, go, decode,
   pageGuard, startRouter, render, whenProducts, watchProducts, orderItemsHTML, ordersTable, connect } from './core.js';
 
@@ -448,7 +448,7 @@ function authView(el, mode = 'login') {
   <div class="wrap auth-box"><div class="card"><form id="authForm">
     ${mode === 'register' ? '<div class="field"><label>姓名</label><input name="name" required></div>' : ''}
     <div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div>
-    ${mode !== 'reset' ? `<div class="field"><label>密碼</label><input name="pwd" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required${mode === 'register' ? ' minlength="12"' : ''}>${mode === 'register' ? '<div class="hint">至少 12 個字元</div>' : ''}</div>` : ''}
+    ${mode !== 'reset' ? `<div class="field"><label>密碼</label><input name="pwd" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required${mode === 'register' ? ` minlength="${PWD_MIN}"` : ''}>${mode === 'register' ? `<div class="hint">至少 ${PWD_MIN} 個字元</div>` : ''}</div>` : ''}
     <button class="btn block">${mode === 'login' ? '登入' : mode === 'register' ? '註冊' : '寄送重設密碼信'}</button></form>
     <p class="small" style="text-align:center;margin:16px 0 0">
       ${mode === 'login' ? '<button class="link-btn" data-m="register">加入會員</button>　|　<button class="link-btn" data-m="reset">忘記密碼</button>' : '<button class="link-btn" data-m="login">回到登入</button>'}</p></div>

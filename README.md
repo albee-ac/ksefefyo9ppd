@@ -38,7 +38,7 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 ## 二、建立 Firebase（約 15 分鐘）
 
 1. 到 <https://console.firebase.google.com> → **新增專案**（Google Analytics 可以不開）。
-2. 左側 **建構 → Authentication → 開始使用 → 登入方式 → 電子郵件/密碼 → 啟用**，再啟用 **Google**（後台登入用）。
+2. 左側 **建構 → Authentication → 開始使用 → 登入方式 → 電子郵件/密碼 → 啟用**（會員密碼最短長度在「設定 → 密碼政策」，要和 `js/db.js` 的 `PWD_MIN` 一致），再啟用 **Google**（後台登入用）。
 3. 左側 **建構 → Firestore Database → 建立資料庫**
    - 位置選 `asia-east1（台灣）`
    - 先選「正式版模式」

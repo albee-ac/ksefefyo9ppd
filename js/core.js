@@ -1,6 +1,6 @@
 /* 前台與後台共用的工具、狀態、路由 */
 import { CONFIG } from './config.js';
-import { dbReady, DEMO } from './db.js';
+import { dbReady, DEMO, PWD_MIN } from './db.js';
 
 /* 防點擊劫持：被其他網頁用框架嵌入時清空畫面並停止執行 */
 if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error('不允許嵌入其他網頁'); }
@@ -42,9 +42,10 @@ export function closeModal() { $('#modal').hidden = true; document.body.style.ov
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
 
 export function authError(e) {
+  const shortPwd = `密碼至少需要 ${PWD_MIN} 個字元`;
   const m = {
     'auth/invalid-credential': '帳號或密碼錯誤', 'auth/wrong-password': '帳號或密碼錯誤', 'auth/user-not-found': '帳號或密碼錯誤',
-    'auth/email-already-in-use': '這個 Email 已經註冊過了', 'auth/weak-password': '密碼至少需要 12 個字元',
+    'auth/email-already-in-use': '這個 Email 已經註冊過了', 'auth/weak-password': shortPwd, 'auth/password-does-not-meet-requirements': shortPwd,
     'auth/invalid-email': 'Email 格式不正確', 'auth/too-many-requests': '嘗試次數太多，請稍後再試',
     'permission-denied': '權限不足或資料驗證失敗',
   };

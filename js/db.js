@@ -8,6 +8,7 @@ const FB_VER = '12.15.0';   // 換版本時同步改 package.json，漏洞示警
 const fb = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
 
 export const DEMO = !CONFIG.firebase.apiKey;
+export const PWD_MIN = 8;   // 會員密碼最短長度，要和 Firebase → Authentication → 設定 → 密碼政策一致
 
 /* 同一商品的不同款式共用庫存，合併計算數量：{ 商品 ID: 總數量 } */
 export function qtyByProduct(items) {
@@ -197,7 +198,7 @@ function createDemoDB() {
   const K = 'zvon_demo_';
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(K + k)) ?? d; } catch { return d; } };
   const save = (k, v) => localStorage.setItem(K + k, JSON.stringify(v));
-  const rid = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  const rid = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(36).padStart(2, '0')).join('');
   const now = () => new Date().toISOString();
   const listeners = { products: new Set(), orders: new Set(), auth: new Set() };
   const emit = (k, v) => listeners[k].forEach((cb) => cb(v));
@@ -215,7 +216,7 @@ function createDemoDB() {
     async register(email, pwd, name) {
       const all = users();
       if (all[email]) fail('auth/email-already-in-use');
-      if (pwd.length < 12) fail('auth/weak-password');
+      if (pwd.length < PWD_MIN) fail('auth/weak-password');
       all[email] = { uid: 'u-' + rid(), pwd }; save('users', all);
       save('member_' + all[email].uid, { name, email });
       save('session', email); emit('auth', current());
