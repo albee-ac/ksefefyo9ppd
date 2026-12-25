@@ -61,9 +61,9 @@ export const CONFIG = {
   /* ---------- 5. 新訂單 Email 通知（選填，用 EmailJS）----------
      客人下單後寄通知給店家，不會寄給客人。收件人固定寫在 EmailJS 的範本裡。留空就不寄信。 */
   emailjs: {
-    publicKey: '',
-    serviceId: '',
-    templateId: '',
+    publicKey: 'IuqiPcdkQlDG0-myn',
+    serviceId: 'service_bbe7yuh',
+    templateId: 'template_j7i6gmg',
   },
 
   /* 示範模式的管理員帳號（只在 apiKey 留空時有用） */

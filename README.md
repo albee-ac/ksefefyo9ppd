@@ -112,12 +112,12 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 1. 到 <https://www.emailjs.com> 註冊（免費每月 200 封），連接寄信用的 Gmail。
 2. 只建立一個 Email Template，**To Email 直接填店家信箱；To、CC、BCC、Reply To、From Name 都不要用變數**。信件標題和內容可用：
-   `{{order_no}} {{order_url}} {{customer_name}} {{customer_email}} {{customer_phone}} {{items}} {{shipping}} {{payment}} {{total}} {{note}}`
+   `{{order_no}} {{items}} {{shipping}} {{payment}} {{total}}`
    變數都用兩個大括號；三個大括號不會過濾網頁語法，不要使用。
 3. 不要開啟範本的自動回覆（Auto-Reply），那會寄信給客人填的信箱。
 4. 把 Public Key、Service ID、Template ID 填進 `config.js` 的 `emailjs`。
 
-通知信可能有假的（任何人都能觸發），以後台看到的訂單為準。
+通知信可能有假的（任何人都能觸發），以後台看到的訂單為準。信裡不放客人的姓名、電話、Email 和連結：個資不交給 EmailJS，也避免假通知夾帶釣魚網址。
 
 ---
 

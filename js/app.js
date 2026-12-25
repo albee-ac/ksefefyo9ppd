@@ -322,7 +322,8 @@ export const myLocalOrders = () => { try { return JSON.parse(localStorage.getIte
 function rememberOrder(id) { const a = myLocalOrders().filter((x) => x !== id); a.unshift(id); localStorage.setItem(MY_KEY, JSON.stringify(a.slice(0, 30))); }
 
 /* 新訂單 Email 通知（EmailJS，有設定才寄）。寄信失敗不影響下單。
-   金鑰是公開的，任何人都能拿去觸發寄信，所以只寄給店家：收件人固定寫在 EmailJS 的範本裡，不可由網頁決定 */
+   金鑰是公開的，任何人都能拿去觸發寄信，所以只寄給店家：收件人固定寫在 EmailJS 的範本裡，不可由網頁決定。
+   不傳客人的姓名、電話、Email 和備註（個資不交給 EmailJS），也不傳連結（避免假通知夾帶釣魚網址） */
 async function notifyShop(o) {
   const { publicKey, serviceId, templateId } = CONFIG.emailjs;
   if (!publicKey || !serviceId || !templateId) return;
@@ -332,11 +333,10 @@ async function notifyShop(o) {
       body: JSON.stringify({
         service_id: serviceId, template_id: templateId, user_id: publicKey,
         template_params: {
-          order_no: o.no, order_url: location.origin + location.pathname + '#/order/' + o.id,
-          customer_name: o.customer.name, customer_email: o.customer.email, customer_phone: o.customer.phone,
+          order_no: o.no,
           items: o.items.map((i) => `${i.name}${i.option ? `（${i.option}）` : ''} × ${i.qty}　${money(i.price * i.qty)}`).join('\n'),
           shipping: `${SHIP[o.shipping.method]}　${o.shipping.storeName} ${o.shipping.storeId}`.trim(), payment: PAY[o.payment],
-          total: money(o.total), note: o.note || '—',
+          total: money(o.total),
         },
       }),
     });
