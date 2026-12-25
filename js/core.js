@@ -1,6 +1,7 @@
 /* 前台與後台共用的工具、狀態、路由 */
 import { CONFIG } from './config.js';
-import { dbReady, DEMO, PWD_MIN } from './db.js';
+import { dbReady, DEMO } from './db.js';
+import { esc, money, PWD_MIN, shippingFeeOf } from './logic.js';
 
 /* 防點擊劫持：被其他網頁用框架嵌入時清空畫面並停止執行 */
 if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error('不允許嵌入其他網頁'); }
@@ -10,8 +11,7 @@ if (window.top !== window.self) { document.documentElement.replaceChildren(); th
    ================================================================ */
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const money = (n) => 'NT$\u00a0' + Number(n || 0).toLocaleString('en-US');   // \u00a0：不斷行的空格，金額不會被拆成兩行
+export { esc, money };
 export const SHIP = { '711': '7-11 超商取貨', family: '全家超商取貨' };
 export const PAY = { bank: '銀行匯款', linepay: 'LINE Pay' };
 export const STATUS = { pending: '待付款', reported: '已通知付款', paid: '已確認收款', shipped: '已出貨', done: '已完成', cancelled: '已取消' };
@@ -57,10 +57,7 @@ export function authError(e) {
    ================================================================ */
 export const S = { db: null, user: null, products: [], productsReady: false, productsAll: false, productsError: null, site: structuredClone(CONFIG.site) };
 
-export function shippingFee(subtotal, method) {
-  if (!method) return 0;
-  return subtotal >= Number(S.site.freeShippingThreshold) ? 0 : Number(S.site.shippingFees[method] ?? 0);
-}
+export const shippingFee = (subtotal, method) => shippingFeeOf(S.site, subtotal, method);
 
 function mergeSite(remote) {
   const base = structuredClone(CONFIG.site);

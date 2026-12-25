@@ -3,35 +3,14 @@
    - DemoDB：示範模式（資料存在瀏覽器 localStorage）*/
 import { CONFIG } from './config.js';
 import { demoProducts } from './demo-data.js';
+import { PWD_MIN, qtyByProduct, stockPlan } from './logic.js';
 
 const FB_VER = '12.15.0';   // 換版本時同步改 package.json，漏洞示警才會準
 const fb = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
 
 export const DEMO = !CONFIG.firebase.apiKey;
-export const PWD_MIN = 8;   // 會員密碼最短長度，要和 Firebase → Authentication → 設定 → 密碼政策一致
+export { PWD_MIN, qtyByProduct };
 
-/* 同一商品的不同款式共用庫存，合併計算數量：{ 商品 ID: 總數量 } */
-export function qtyByProduct(items) {
-  const m = {};
-  for (const i of items) m[i.id] = (m[i.id] || 0) + Number(i.qty);
-  return m;
-}
-/* 計算確認收款（扣庫存）或取消（補回）後的庫存。
-   扣除時記下實際扣掉的數量（stockTaken），取消時只補回這個數量 */
-function stockPlan(o, sign, stockOf) {
-  const changes = {}, short = [];
-  const patch = { stockDeducted: sign < 0, stockTaken: {} };
-  if (sign < 0 ? o.stockDeducted : !o.stockDeducted) return { changes, short, patch: {} };
-  const want = qtyByProduct(o.items);
-  for (const id of Object.keys(want)) {
-    const stock = stockOf(id);
-    if (typeof stock !== 'number') continue;      // 不限數量或商品已刪除
-    const n = sign < 0 ? Math.min(want[id], Math.max(0, stock)) : (o.stockTaken ? o.stockTaken[id] || 0 : want[id]);
-    if (sign < 0) { patch.stockTaken[id] = n; if (n < want[id]) short.push(id); }
-    if (n) changes[id] = stock + sign * n;
-  }
-  return { changes, short, patch };
-}
 const STATE_CHANGED = '訂單狀態已經變更，請重新開啟訂單再操作';
 
 /* ---------------------------------------------------------------- */

@@ -1,9 +1,9 @@
 import { CONFIG } from './config.js';
-import { DEMO, PWD_MIN, qtyByProduct } from './db.js';
+import { DEMO } from './db.js';
+import { PWD_MIN, qtyByProduct, cartLines, checkoutError, linesError } from './logic.js';
 import { $, $$, esc, money, SHIP, PAY, STATUS, fmtDate, safeUrl, toast, authError, S, shippingFee, route, go, decode,
   pageGuard, startRouter, render, whenProducts, watchProducts, orderItemsHTML, ordersTable, connect } from './core.js';
 
-const MAX_ITEMS = 6;   // 一筆訂單最多幾種商品，要和 firestore.rules 的 itemsOk 一致
 const CART_KEY = 'zvon_cart';
 export const cart = {
   get() { try { return JSON.parse(localStorage.getItem(CART_KEY)) || []; } catch { return []; } },
@@ -14,13 +14,7 @@ export const cart = {
     this.set(items);
   },
   clear() { this.set([]); },
-  /* 用最新商品資料計算購物車內容 */
-  lines() {
-    return this.get().map((i) => {
-      const p = S.products.find((x) => x.id === i.id);
-      return p && p.active !== false ? { ...i, p, price: Number(p.price), sum: Number(p.price) * i.qty } : null;
-    }).filter(Boolean);
-  },
+  lines() { return cartLines(this.get(), S.products); },
 };
 function updateCartBadge() {
   const n = cart.get().reduce((a, i) => a + i.qty, 0);
@@ -281,16 +275,9 @@ route('checkout', async (el) => {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(f));
-    const err = !v.name.trim() ? '請填寫姓名'
-      : !/^09\d{8}$/.test(v.phone.replace(/\D/g, '')) ? '請填寫正確的手機號碼（09 開頭 10 碼）'
-      : !/^\S+@\S+\.\S+$/.test(v.email) ? '請填寫正確的 Email'
-      : !st.ship ? '請選擇取貨方式' : !v.storeName.trim() ? '請填寫取貨門市'
-      : !st.pay ? '請選擇付款方式' : !v.agree ? '請勾選同意購物說明與隱私權政策' : '';
-    if (err) { toast(err); return; }
     const now = cart.lines();       // 以最新價格與庫存再確認一次
-    if (now.length > MAX_ITEMS) { toast(`一筆訂單最多 ${MAX_ITEMS} 種商品，請分開下單`); return; }
-    const need = qtyByProduct(now);
-    for (const l of now) if (typeof l.p.stock === 'number' && need[l.id] > l.p.stock) { toast(`「${l.p.name}」庫存不足`); return; }
+    const err = checkoutError(v, st) || linesError(now);
+    if (err) { toast(err); return; }
     const subtotal = now.reduce((a, l) => a + l.sum, 0);
     const fee = shippingFee(subtotal, st.ship);
     const order = {

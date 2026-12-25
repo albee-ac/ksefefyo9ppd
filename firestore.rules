@@ -31,7 +31,7 @@ service cloud.firestore {
         && p.get('active', true);
     }
     function line(it) { return it.price * it.qty; }
-    // 一筆訂單最多 6 種（js/app.js 的 MAX_ITEMS 與 README 要一致）；檢查到最後一件就停
+    // 一筆訂單最多 6 種（js/logic.js 的 MAX_ITEMS 與 README 要一致）；檢查到最後一件就停
     function itemsOk(it) {
       let n = it.size();
       return n >= 1 && n <= 6 && itemOk(it[0])

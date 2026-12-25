@@ -21,7 +21,8 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 | `js/db.js` | 資料存取（Firebase／示範模式） |
 | `firestore.rules` | 資料庫安全規則（要貼到 Firebase） |
 | `storage.rules` | 圖片上傳安全規則（有開圖片上傳才需要） |
-| `tests/` | 安全規則與登入 token 的攻擊測試 |
+| `js/logic.js` | 金額、運費、庫存等計算 |
+| `tests/` | 自動測試：計算、全流程、安全規則、登入 token |
 | `package.json` | 只給漏洞示警用，網站不需要安裝套件 |
 | `images/` | 圖片資料夾（logo、首頁主圖、商品圖都可以放這裡） |
 
@@ -38,7 +39,7 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 ## 二、建立 Firebase（約 15 分鐘）
 
 1. 到 <https://console.firebase.google.com> → **新增專案**（Google Analytics 可以不開）。
-2. 左側 **建構 → Authentication → 開始使用 → 登入方式 → 電子郵件/密碼 → 啟用**（會員密碼最短長度在「設定 → 密碼政策」，要和 `js/db.js` 的 `PWD_MIN` 一致），再啟用 **Google**（後台登入用）。
+2. 左側 **建構 → Authentication → 開始使用 → 登入方式 → 電子郵件/密碼 → 啟用**（會員密碼最短長度在「設定 → 密碼政策」，要和 `js/logic.js` 的 `PWD_MIN` 一致），再啟用 **Google**（後台登入用）。
 3. 左側 **建構 → Firestore Database → 建立資料庫**
    - 位置選 `asia-east1（台灣）`
    - 先選「正式版模式」
@@ -136,6 +137,14 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 - 下架商品只有管理員讀得到。
 - `index.html` 設有 CSP，只允許載入本站與 Firebase、Google Fonts 的資源。更換外部服務時要同步修改。後台網頁有自己的 CSP，另外允許 Google 登入視窗。
 - 網站被其他網頁用框架嵌入時會清空畫面並停止執行，避免有人用透明框架騙人點擊（點擊劫持）。
+
+### 自動測試
+
+每次推送，GitHub Actions 會自動跑下面三種測試（`.github/workflows/test.yml`），都不會碰到正式資料。網站仍會照常發布，測試失敗時要自己決定是否退回。
+
+- `node --test tests/unit.test.mjs`：金額、運費、庫存等計算（程式在 `js/logic.js`）
+- `node tests/e2e.mjs`：用 Chrome 以示範模式走一遍下單、付款、出貨、會員與後台，並檢查手機版有沒有超出畫面。需要 Node 22 以上和 Chrome
+- `python3 tests/rules_test.py`：資料庫安全規則（見下一段）
 
 ### 修改安全規則後的測試
 

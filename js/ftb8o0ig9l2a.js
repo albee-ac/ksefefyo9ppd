@@ -1,8 +1,9 @@
 /* 管理後台：訂單、商品、商店設定 */
 import { CONFIG } from './config.js';
 import { DEMO } from './db.js';
+import { twMonth, orderIssues } from './logic.js';
 import { S, $, $$, esc, money, toast, openModal, closeModal, go, STATUS, SHIP, PAY, fmtDate, ordersTable, orderItemsHTML,
-  shippingFee, reloadSite, authError, safeUrl, route, render, startRouter, watchProducts, whenProducts, pageGuard, connect } from './core.js';
+  reloadSite, authError, safeUrl, route, render, startRouter, watchProducts, whenProducts, pageGuard, connect } from './core.js';
 
 const TABS = [['orders', '訂單'], ['products', '商品'], ['settings', '商店設定']];
 let unsub = null;
@@ -68,8 +69,6 @@ const FILTERS = {
   cancelled: ['已取消', (o) => o.status === 'cancelled'],
   all: ['全部', () => true],
 };
-/* 台灣時區（UTC+8）的年月，例如 2026-12 */
-const twMonth = (t) => { const d = new Date(new Date(t ?? NaN).getTime() + 8 * 36e5); return isNaN(d) ? '' : d.toISOString().slice(0, 7); };
 function drawOrders() {
   const box = $('#adminBody'); if (!box) return;
   const month = twMonth(Date.now());
@@ -89,28 +88,9 @@ function drawOrders() {
   $$('tr[data-oid]', box).forEach((tr) => tr.onclick = () => orderModal(tr.dataset.oid));
 }
 
-/* 以目前商品價格重算，抓出被竄改或價格已變動的訂單 */
-function checkOrder(o) {
-  const issues = [];
-  let sub = 0;
-  for (const i of o.items) {
-    const p = S.products.find((x) => x.id === i.id);
-    if (!p) issues.push(`「${i.name}」商品已不存在`);
-    else if (Number(p.price) !== Number(i.price)) issues.push(`「${i.name}」單價 ${money(i.price)}，目前售價 ${money(p.price)}`);
-    if (!(i.qty > 0)) issues.push(`「${i.name}」數量異常`);
-    sub += Number(i.price) * Number(i.qty);
-  }
-  if (sub !== o.subtotal) issues.push(`小計應為 ${money(sub)}，訂單記載 ${money(o.subtotal)}`);
-  const fee = shippingFee(o.subtotal, o.shipping.method);
-  if (fee !== o.shippingFee) issues.push(`運費應為 ${money(fee)}，訂單記載 ${money(o.shippingFee)}`);
-  if (o.subtotal + o.shippingFee !== o.total) issues.push('總額與小計＋運費不符');
-  if (o.payReport && o.payReport.amount && o.payReport.amount !== o.total) issues.push(`顧客回報金額 ${money(o.payReport.amount)} 與應付 ${money(o.total)} 不同`);
-  return issues;
-}
-
 function orderModal(id) {
   const o = orders.find((x) => x.id === id); if (!o) return;
-  const issues = checkOrder(o);
+  const issues = orderIssues(o, S.products, S.site);
   const r = o.payReport;
   const shipText = `${o.customer.name}\n${o.customer.phone}\n${SHIP[o.shipping.method]}｜${o.shipping.storeName} ${o.shipping.storeId}`;
   openModal(`<h2 style="font-size:20px">訂單 #${o.no}　<span class="status ${o.status}">${STATUS[o.status]}</span></h2>
