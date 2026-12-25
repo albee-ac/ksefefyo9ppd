@@ -123,11 +123,11 @@ try {
     const { S } = await core(); const seven = S.products.filter((p) => p.stock !== 0).slice(0, 7);
     for (const p of seven) { go('#/p/' + p.id); await until(() => $('#addBtn') && $('#app h1').textContent === p.name); clearToast(); $('#addBtn').click(); await toastIs('已加入'); }
     go('#/checkout'); await h1('結帳'); const f = $('#ckForm').elements;
-    f.name.value = '王'; f.phone.value = '0912345678'; f.email.value = 'a@b.co'; $('[data-ship=family]').click(); f.storeName.value = '門市'; $('[data-pay=linepay]').click(); f.agree.checked = true;
+    f.name.value = '王'; f.phone.value = '0912345678'; f.email.value = 'a@b.co'; $('[data-ship=family]').click(); f.storeName.value = '門市'; $('[data-pay=bank]').click(); f.agree.checked = true;
     clearToast(); $('#submitBtn').click(); await toastIs('最多 6 種');
     go('#/cart'); await h1('購物車'); $('.rm').click(); await until(() => $$('.line-item').length === 6);
     go('#/checkout'); await h1('結帳'); const g = $('#ckForm').elements;
-    g.name.value = '王'; g.phone.value = '0912345678'; g.email.value = 'a@b.co'; $('[data-ship=family]').click(); g.storeName.value = '門市'; $('[data-pay=linepay]').click(); g.agree.checked = true;
+    g.name.value = '王'; g.phone.value = '0912345678'; g.email.value = 'a@b.co'; $('[data-ship=family]').click(); g.storeName.value = '門市'; $('[data-pay=bank]').click(); g.agree.checked = true;
     $('#submitBtn').click(); await h1('訂單已成立');
   }));
   await test('會員：密碼少於 8 碼擋下，註冊後看得到訂單，登出後清空', () => run(async () => {
@@ -182,6 +182,25 @@ try {
     f.name.value = '隱藏商品'; f.price.value = 100; f.active.checked = false; $('#pForm').requestSubmit(); await until(() => $('#adminBody').textContent.includes('隱藏商品'));
     go('#/settings'); await until(() => $('#sForm')); $('#sForm').elements.fee711.value = 75; clearToast(); $('#sForm').requestSubmit(); await toastIs('設定已儲存');
   }));
+
+  for (const [name, field, value, on] of [['沒設定 LINE Pay，官網自動隱藏', 'link', '', false], ['只填連結就會顯示', 'link', 'https://pay.example.com/x', true], ['只填收款碼就會顯示', 'qrImage', 'images/logo.png', true]]) {
+    await open(ADMIN);
+    await run(async (k, v) => {
+      go('#/settings'); await until(() => $('#sForm')); const f = $('#sForm').elements; f.link.value = ''; f.qrImage.value = ''; f[k].value = v;
+      clearToast(); $('#sForm').requestSubmit(); await toastIs('設定已儲存');
+    }, field, value);
+    await open('index.html');
+    await test(name, () => run(async (want) => {
+      const { S } = await core(); await until(() => S.productsReady); const p = S.products.find((x) => x.stock !== 0 && x.active !== false);
+      localStorage.setItem('zvon_cart', JSON.stringify([{ id: p.id, option: p.options?.[0] || '', qty: 1 }]));
+      for (const [h, t] of [['#/', ''], ['#/p/' + p.id, p.name], ['#/guide', '購物說明'], ['#/checkout', '結帳']]) {
+        go(h); await (t ? h1(t) : until(() => $('.hero')));
+        if ($('#app').textContent.includes('LINE Pay') !== want) throw new Error(`${h} ${want ? '沒有顯示' : '還看得到'} LINE Pay`);
+        if (!$('#app').textContent.includes('銀行匯款')) throw new Error(h + ' 沒有銀行匯款');
+      }
+      localStorage.removeItem('zvon_cart');
+    }, on));
+  }
 
   await open('index.html#/shop');
   await test('前台看不到下架商品，運費已更新', () => run(async () => {

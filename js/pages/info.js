@@ -1,6 +1,7 @@
 /* 前台：購物說明、關於、隱私權政策 */
 import { CONFIG } from '../config.js';
 import { S, esc, money, route, safeUrl } from '../core.js';
+import { linePayOn } from '../pay.js';
 
 /* ================================================================
    靜態頁
@@ -10,8 +11,7 @@ route('guide', (el) => {
   el.innerHTML = `<div class="page-head wrap"><h1>購物說明</h1></div><div class="wrap prose">
   <h2 id="order">訂購流程</h2><ol><li>將商品加入購物車，填寫取件資料並選擇付款方式。</li><li>下單後依頁面指示完成付款，並在訂單頁「回報付款」。</li>
     <li>確認收款後，約 3–5 個工作天出貨（客製商品依個別說明）。</li><li>商品到店後會收到簡訊通知，請於 7 天內取貨。</li></ol>
-  <h2 id="payment">付款方式</h2><ul><li><b>銀行匯款／ATM 轉帳</b>：下單後顯示匯款帳號，付款後回報帳號末五碼。</li>
-    <li><b>LINE Pay</b>：下單後顯示 LINE Pay 收款碼，掃碼付款後回報。</li>
+  <h2 id="payment">付款方式</h2><ul><li><b>銀行匯款／ATM 轉帳</b>：下單後顯示匯款帳號，付款後回報帳號末五碼。</li>${linePayOn() ? '<li><b>LINE Pay</b>：下單後顯示 LINE Pay 收款碼，掃碼付款後回報。</li>' : ''}
     <li>請於下單後 ${s.paymentDeadlineDays} 天內完成付款，逾期訂單將取消。</li></ul>
   <h2 id="shipping">運送方式與運費</h2><ul><li>7-11 超商取貨：運費 ${money(s.shippingFees['711'])}</li><li>全家超商取貨：運費 ${money(s.shippingFees.family)}</li>
     <li><b>單筆訂單滿 ${money(s.freeShippingThreshold)} 免運。</b></li><li>目前僅提供台灣本島寄送。</li></ul>

@@ -255,7 +255,7 @@ function drawSettings() {
       <div class="field"><label>收款碼圖片</label>${safeUrl(s.linePay.qrImage) ? `<img src="${esc(safeUrl(s.linePay.qrImage))}" style="width:140px;border-radius:8px;margin-bottom:8px" alt="">` : ''}
         <input name="qrImage" value="${esc(s.linePay.qrImage)}" placeholder="images/linepay-qr.png 或圖片網址">
         ${S.db.storageEnabled ? '<input type="file" id="qrFile" accept="image/*" style="margin-top:8px">' : ''}
-        <div class="hint">LINE 錢包 → LINE Pay → 收款 → 儲存 QR Code 圖片</div></div>
+        <div class="hint">LINE 錢包 → LINE Pay → 收款 → 儲存 QR Code 圖片。收款碼和連結都沒填時，官網不會顯示 LINE Pay。</div></div>
       <div class="field"><label>收款連結（選填）</label><input name="link" value="${esc(s.linePay.link)}" placeholder="https://"></div></div>
     <div class="card" style="margin-bottom:18px"><h3 style="font-size:16px">網站內容</h3>
       <div class="field"><label>頂部公告</label><input name="announcement" value="${esc(s.announcement)}"></div>

@@ -3,6 +3,7 @@ import { CONFIG } from '../config.js';
 import { $, $$, PAY, S, SHIP, authError, esc, go, money, pageGuard, route, shippingFee, toast, whenProducts } from '../core.js';
 import { cart, rememberOrder } from '../local.js';
 import { checkoutError, linesError, qtyByProduct } from '../logic.js';
+import { linePayOn } from '../pay.js';
 import { img0 } from './shop.js';
 
 /* ================================================================
@@ -75,7 +76,7 @@ route('checkout', async (el) => {
 
       <div class="fsec"><h3><span class="n">3</span>付款方式</h3>
         <label class="choice" data-pay="bank"><input type="radio" name="pay" value="bank"><div><b>銀行匯款／ATM 轉帳</b><div class="desc">下單後顯示匯款帳號，請於 ${S.site.paymentDeadlineDays} 天內完成付款並回報末五碼</div></div></label>
-        <label class="choice" data-pay="linepay"><input type="radio" name="pay" value="linepay"><div><b>LINE Pay</b><div class="desc">下單後顯示 LINE Pay 收款碼，掃碼付款後回報</div></div></label></div>
+        ${linePayOn() ? '<label class="choice" data-pay="linepay"><input type="radio" name="pay" value="linepay"><div><b>LINE Pay</b><div class="desc">下單後顯示 LINE Pay 收款碼，掃碼付款後回報</div></div></label>' : ''}</div>
 
       <div class="fsec"><h3><span class="n">4</span>備註</h3>
         <div class="field"><textarea name="note" placeholder="客製需求、送禮包裝等（選填）"></textarea></div>

@@ -2,6 +2,7 @@
 import { CONFIG } from '../config.js';
 import { $, $$, S, esc, go, money, pageGuard, route, safeUrl, toast, whenProducts } from '../core.js';
 import { cart } from '../local.js';
+import { linePayOn } from '../pay.js';
 
 /* ================================================================
    商品卡片
@@ -45,7 +46,7 @@ route('home', async (el) => {
   </div></section>
   <section class="section wrap" style="text-align:center">
     <div class="section-title"><span class="en">Shipping</span><span class="zh">購物資訊</span></div>
-    <p class="muted">滿 ${money(S.site.freeShippingThreshold)} 免運・7-11／全家超商取貨・銀行匯款／LINE Pay</p>
+    <p class="muted">滿 ${money(S.site.freeShippingThreshold)} 免運・7-11／全家超商取貨・銀行匯款${linePayOn() ? '／LINE Pay' : ''}</p>
     <a class="btn ghost sm" href="#/guide">購物說明</a></section>`;
 });
 
@@ -105,7 +106,7 @@ route('p', async (el, id) => {
       <div class="info-list">
         <div>・滿 ${money(S.site.freeShippingThreshold)} 免運，未滿運費 ${money(S.site.shippingFees['711'])}</div>
         <div>・7-11／全家超商取貨，付款確認後約 3–5 個工作天出貨</div>
-        <div>・付款方式：銀行匯款、LINE Pay</div>
+        <div>・付款方式：銀行匯款${linePayOn() ? '、LINE Pay' : ''}</div>
         <div>・手作商品每件略有差異，屬正常現象</div></div>
     </div></div>`;
   $$('.thumbs img', el).forEach((im) => im.onclick = () => { $('#mainImg').src = im.src; $$('.thumbs img').forEach((x) => x.classList.toggle('on', x === im)); });
