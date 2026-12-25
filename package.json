@@ -1,7 +1,7 @@
 {
   "name": "zvon-website",
   "private": true,
-  "description": "網站本身不需要安裝套件。這份檔案讓 GitHub Dependabot 知道我們用哪個版本的 Firebase，有漏洞時會示警。版本要和 js/db.js 的 FB_VER 一致。",
+  "description": "網站本身不需要安裝套件。這份檔案讓 GitHub Dependabot 知道我們用哪個版本的 Firebase，有漏洞時會示警。版本要和 js/db-firebase.js 的 FB_VER 一致。",
   "dependencies": {
     "firebase": "12.15.0"
   }

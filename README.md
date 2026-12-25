@@ -15,10 +15,12 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 | `index.html` | 網站外框（頁首、頁尾） |
 | `css/style.css` | 所有樣式（顏色在最上面的 `:root` 可以改） |
 | `js/config.js` | **設定檔：上線前只需要改這裡** |
-| `js/app.js` | 前台：首頁、商品、購物車、結帳、訂單、會員 |
+| `js/app.js` | 前台入口：頁首頁尾、啟動 |
+| `js/pages/` | 前台各頁：商品、購物車與結帳、訂單、會員、說明 |
+| `js/local.js` | 存在顧客裝置上的資料：購物車、訪客訂單 |
 | `js/core.js` | 前台與後台共用的工具、狀態、路由 |
 | 根目錄另一個 `.html` 與 `js/` 內同名的 `.js` | 管理後台（獨立網頁，檔名刻意不寫在這裡） |
-| `js/db.js` | 資料存取（Firebase／示範模式） |
+| `js/db.js` | 資料存取入口；正式版在 `js/db-firebase.js`，示範模式在 `js/db-demo.js` |
 | `firestore.rules` | 資料庫安全規則（要貼到 Firebase） |
 | `storage.rules` | 圖片上傳安全規則（有開圖片上傳才需要） |
 | `js/logic.js` | 金額、運費、庫存等計算 |
@@ -158,7 +160,7 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 ### 套件漏洞示警
 
-`package.json` 只用來讓 GitHub Dependabot 知道 Firebase 的版本，網站不需要安裝套件。更換 `js/db.js` 的 `FB_VER` 時要一起改。
+`package.json` 只用來讓 GitHub Dependabot 知道 Firebase 的版本，網站不需要安裝套件。更換 `js/db-firebase.js` 的 `FB_VER` 時要一起改。
 
 ### 金鑰外洩掃描
 

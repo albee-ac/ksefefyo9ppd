@@ -1,0 +1,180 @@
+/* 資料層：正式上線（Firestore + Auth + 選用 Storage）。介面要和 db-demo.js 一致 */
+import { CONFIG } from './config.js';
+import { STATE_CHANGED, qtyByProduct, stockPlan } from './logic.js';
+
+const FB_VER = '12.15.0';   // 換版本時同步改 package.json，漏洞示警才會準
+const fb = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
+
+/* 先自己載入 reCAPTCHA，確定能用才啟動 App Check。
+   Firebase 內建的載入方式在 reCAPTCHA 被擋時（廣告阻擋程式、公司網路）會一直等，商品就讀不出來 */
+function loadRecaptcha(ms = 3000) {
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = (ok) => { clearTimeout(timer); resolve(ok); };
+    s.src = 'https://www.google.com/recaptcha/enterprise.js?render=explicit';
+    s.async = true;
+    s.onerror = () => done(false);
+    s.onload = () => { const g = window.grecaptcha?.enterprise; if (g) g.ready(() => done(true)); else done(false); };
+    document.head.append(s);
+  });
+}
+export async function createFirebaseDB() {
+  const [{ initializeApp }, A, F, C] = await Promise.all([
+    import(fb('app')), import(fb('auth')), import(fb('firestore')),
+    CONFIG.appCheckKey ? Promise.all([import(fb('app-check')), loadRecaptcha()]).then(([m, ok]) => ok && m).catch(() => null) : null,
+  ]);
+  const app = initializeApp(CONFIG.firebase);
+  if (C) {
+    try {
+      C.initializeAppCheck(app, { provider: new C.ReCaptchaEnterpriseProvider(CONFIG.appCheckKey), isTokenAutoRefreshEnabled: true });
+    } catch (e) { console.warn('App Check 未啟動', e); }
+  }
+  /* 前台只用 Email 登入，不載入 Google 登入視窗的程式（CSP 也不允許）；後台網頁的 <html data-admin> 才載入 */
+  const auth = A.initializeAuth(app, {
+    persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence],
+    popupRedirectResolver: 'admin' in document.documentElement.dataset ? A.browserPopupRedirectResolver : undefined,
+  });
+  const db = F.getFirestore(app);
+  let S = null;
+  if (CONFIG.useStorage) S = { mod: await import(fb('storage')) };
+  if (S) S.storage = S.mod.getStorage(app);
+
+  const { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
+    addDoc, query, where, onSnapshot, runTransaction, writeBatch, serverTimestamp } = F;
+  const withId = (d) => ({ id: d.id, ...d.data() });
+  const ts = (v) => (v && v.toDate ? v.toDate().toISOString() : v);
+  const noteRef = (id) => doc(db, 'orders', id, 'private', 'admin');
+  const fixOrder = (o) => ({ ...o, createdAt: ts(o.createdAt), updatedAt: ts(o.updatedAt) });
+
+  /* 和 firestore.rules 的 isAdmin 一致：必須用 Google 登入，而且是 admins 文件指定的那個 Google 帳號 */
+  const googleId = (u) => u.providerData.find((p) => p.providerId === 'google.com')?.uid || '';
+  async function isAdmin(u) {
+    try {
+      if ((await u.getIdTokenResult()).signInProvider !== 'google.com') return false;
+      const s = await getDoc(doc(db, 'admins', u.uid));
+      return s.exists() && !!googleId(u) && s.data().google === googleId(u);
+    } catch { return false; }
+  }
+
+  return {
+    /* withAdmin：後台才需要查詢是否為管理員 */
+    onAuth(cb, withAdmin = false) {
+      return A.onAuthStateChanged(auth, async (u) => {
+        if (!u) return cb(null);
+        cb({ uid: u.uid, email: u.email, googleId: googleId(u), isAdmin: withAdmin && await isAdmin(u) });
+      });
+    },
+    async register(email, pwd, name) {
+      const c = await A.createUserWithEmailAndPassword(auth, email, pwd);
+      await setDoc(doc(db, 'members', c.user.uid), { name: name.slice(0, 100), email, createdAt: serverTimestamp() });
+    },
+    login: (email, pwd) => A.signInWithEmailAndPassword(auth, email, pwd),
+    loginGoogle() {   // 只有後台使用
+      const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      return A.signInWithPopup(auth, p);
+    },
+    logout: () => A.signOut(auth),
+    resetPassword: (email) => A.sendPasswordResetEmail(auth, email),
+
+    async getMember(uid) {
+      const s = await getDoc(doc(db, 'members', uid));
+      return s.exists() ? s.data() : {};
+    },
+    saveMember: (uid, data) => setDoc(doc(db, 'members', uid), data, { merge: true }),
+
+    async getSite() {
+      const s = await getDoc(doc(db, 'config', 'site'));
+      return s.exists() ? s.data() : null;
+    },
+    saveSite: (data) => setDoc(doc(db, 'config', 'site'), data),
+
+    /* 訪客只能讀上架中的商品；all = true（管理員）才讀全部 */
+    watchProducts(cb, onError, all = false) {
+      const col = collection(db, 'products');
+      let first = true;
+      return onSnapshot(all ? col : query(col, where('active', '==', true)), { includeMetadataChanges: true }, (snap) => {
+        if (snap.empty && snap.metadata.fromCache) return;      // 還沒連上伺服器，不能當成沒有商品
+        if (!first && !snap.docChanges().length) return;
+        first = false; cb(snap.docs.map(withId));
+      }, onError);
+    },
+    async saveProduct(p) {
+      const { id, ...data } = p;
+      if (id) { await setDoc(doc(db, 'products', id), data); return id; }
+      return (await addDoc(collection(db, 'products'), data)).id;
+    },
+    deleteProduct: (id) => deleteDoc(doc(db, 'products', id)),
+
+    /* 建立訂單：用交易取得流水號，規則會驗證編號、運費與總額 */
+    async createOrder(order) {
+      const cref = doc(db, 'counters', 'orders');
+      const oref = doc(collection(db, 'orders'));
+      const attempt = () => runTransaction(db, async (tx) => {
+        const c = await tx.get(cref);
+        const next = c.exists() ? c.data().value + 1 : 1001;
+        tx.set(cref, { value: next });
+        tx.set(doc(db, 'counters', 'last'), { orderId: oref.id, no: next, at: serverTimestamp() });
+        tx.set(oref, { ...order, no: next, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        return next;
+      });
+      /* 兩人同時下單時，較晚的一筆會因編號已被用掉而被規則拒絕，重新取號再試 */
+      for (let left = 3; ; left--) {
+        try { return { id: oref.id, no: await attempt() }; } catch (e) {
+          if (e.code !== 'permission-denied' || !left) throw e;
+          await new Promise((r) => setTimeout(r, 150 + Math.random() * 350));
+        }
+      }
+    },
+    async getOrder(id) {
+      const s = await getDoc(doc(db, 'orders', id));
+      return s.exists() ? fixOrder(withId(s)) : null;
+    },
+    async myOrders(uid) {
+      const s = await getDocs(query(collection(db, 'orders'), where('userId', '==', uid)));
+      return s.docs.map((d) => fixOrder(withId(d)));
+    },
+    watchAllOrders(cb) {
+      return onSnapshot(collection(db, 'orders'), (snap) => cb(snap.docs.map((d) => fixOrder(withId(d)))));
+    },
+    reportPayment: (id, report) => updateDoc(doc(db, 'orders', id),
+      { payReport: report, status: 'reported', updatedAt: serverTimestamp() }),
+    /* 內部備註存在只有管理員能讀的子集合；note 為 undefined 時不動備註 */
+    async updateOrder(id, patch, note) {
+      const b = writeBatch(db);
+      b.update(doc(db, 'orders', id), { ...patch, updatedAt: serverTimestamp() });
+      if (note !== undefined) b.set(noteRef(id), { note, updatedAt: serverTimestamp() });
+      await b.commit();
+    },
+    /* 改狀態並調整庫存（sign：-1 扣除、+1 補回），用交易避免重複扣或補回過多。
+       from：允許的原狀態。回傳庫存不足的商品 ID */
+    settleOrder: (id, sign, from, patch, note) => runTransaction(db, async (tx) => {
+      const oref = doc(db, 'orders', id);
+      const s = await tx.get(oref);
+      if (!s.exists() || !from.includes(s.data().status)) throw new Error(STATE_CHANGED);
+      const o = s.data(); const stock = {};
+      for (const pid of Object.keys(qtyByProduct(o.items))) {
+        const p = await tx.get(doc(db, 'products', pid));
+        stock[pid] = p.exists() ? p.data().stock : undefined;
+      }
+      const plan = stockPlan(o, sign, (pid) => stock[pid]);
+      for (const [pid, n] of Object.entries(plan.changes)) tx.update(doc(db, 'products', pid), { stock: n });
+      tx.update(oref, { ...patch, ...plan.patch, updatedAt: serverTimestamp() });
+      if (note !== undefined) tx.set(noteRef(id), { note, updatedAt: serverTimestamp() });
+      return plan.short;
+    }),
+    async getOrderNote(id) {
+      const s = await getDoc(noteRef(id));
+      return s.exists() ? s.data().note || '' : '';
+    },
+    saveOrderNote: (id, note) => setDoc(noteRef(id), { note, updatedAt: serverTimestamp() }),
+
+    storageEnabled: !!S,
+    async upload(file, path) {
+      if (!S) throw new Error('未啟用圖片上傳');
+      const r = S.mod.ref(S.storage, path);
+      await S.mod.uploadBytes(r, file, { contentType: file.type });
+      return S.mod.getDownloadURL(r);
+    },
+  };
+}

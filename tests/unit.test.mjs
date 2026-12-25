@@ -77,5 +77,5 @@ test('後台金額檢查', () => {
 test('兩邊要一致的設定', () => {
   assert.match(read('firestore.rules'), new RegExp(`n >= 1 && n <= ${L.MAX_ITEMS} &&`));
   const ver = JSON.parse(read('package.json')).dependencies.firebase;
-  assert.ok(['js/db.js', 'js/db-firebase.js'].some((f) => { try { return read(f).includes(`const FB_VER = '${ver}'`); } catch { return false; } }), 'FB_VER 和 package.json 的版本不同');
+  assert.ok(read('js/db-firebase.js').includes(`const FB_VER = '${ver}'`), 'FB_VER 和 package.json 的版本不同');
 });

@@ -4,6 +4,8 @@
 export const PWD_MIN = 8;     // 會員密碼最短長度，要和 Firebase → Authentication → 設定 → 密碼政策一致
 export const MAX_ITEMS = 6;   // 一筆訂單最多幾種商品，要和 firestore.rules 的 itemsOk 一致
 
+export const STATE_CHANGED = '訂單狀態已經變更，請重新開啟訂單再操作';
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const money = (n) => 'NT$\u00a0' + Number(n || 0).toLocaleString('en-US');   // \u00a0：不斷行的空格，金額不會被拆成兩行
 
