@@ -2,6 +2,9 @@
 import { CONFIG } from './config.js';
 import { dbReady, DEMO } from './db.js';
 
+/* 防點擊劫持：被其他網頁用框架嵌入時清空畫面並停止執行 */
+if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error('不允許嵌入其他網頁'); }
+
 /* ================================================================
    共用工具
    ================================================================ */

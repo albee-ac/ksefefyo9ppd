@@ -4,7 +4,7 @@
 import { CONFIG } from './config.js';
 import { demoProducts } from './demo-data.js';
 
-const FB_VER = '12.15.0';
+const FB_VER = '12.15.0';   // 換版本時同步改 package.json，漏洞示警才會準
 const fb = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
 
 export const DEMO = !CONFIG.firebase.apiKey;
@@ -41,8 +41,11 @@ async function createFirebaseDB() {
     import(fb('app')), import(fb('auth')), import(fb('firestore')),
   ]);
   const app = initializeApp(CONFIG.firebase);
-  /* 只用 Email 登入，不載入第三方登入視窗的程式（CSP 也不允許） */
-  const auth = A.initializeAuth(app, { persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence] });
+  /* 前台只用 Email 登入，不載入 Google 登入視窗的程式（CSP 也不允許）；後台網頁的 <html data-admin> 才載入 */
+  const auth = A.initializeAuth(app, {
+    persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence],
+    popupRedirectResolver: 'admin' in document.documentElement.dataset ? A.browserPopupRedirectResolver : undefined,
+  });
   const db = F.getFirestore(app);
   let S = null;
   if (CONFIG.useStorage) S = { mod: await import(fb('storage')) };
@@ -55,8 +58,14 @@ async function createFirebaseDB() {
   const noteRef = (id) => doc(db, 'orders', id, 'private', 'admin');
   const fixOrder = (o) => ({ ...o, createdAt: ts(o.createdAt), updatedAt: ts(o.updatedAt) });
 
-  async function isAdmin(uid) {
-    try { return (await getDoc(doc(db, 'admins', uid))).exists(); } catch { return false; }
+  /* 和 firestore.rules 的 isAdmin 一致：必須用 Google 登入，而且是 admins 文件指定的那個 Google 帳號 */
+  const googleId = (u) => u.providerData.find((p) => p.providerId === 'google.com')?.uid || '';
+  async function isAdmin(u) {
+    try {
+      if ((await u.getIdTokenResult()).signInProvider !== 'google.com') return false;
+      const s = await getDoc(doc(db, 'admins', u.uid));
+      return s.exists() && !!googleId(u) && s.data().google === googleId(u);
+    } catch { return false; }
   }
 
   return {
@@ -64,7 +73,7 @@ async function createFirebaseDB() {
     onAuth(cb, withAdmin = false) {
       return A.onAuthStateChanged(auth, async (u) => {
         if (!u) return cb(null);
-        cb({ uid: u.uid, email: u.email, isAdmin: withAdmin && await isAdmin(u.uid) });
+        cb({ uid: u.uid, email: u.email, googleId: googleId(u), isAdmin: withAdmin && await isAdmin(u) });
       });
     },
     async register(email, pwd, name) {
@@ -72,6 +81,10 @@ async function createFirebaseDB() {
       await setDoc(doc(db, 'members', c.user.uid), { name: name.slice(0, 100), email, createdAt: serverTimestamp() });
     },
     login: (email, pwd) => A.signInWithEmailAndPassword(auth, email, pwd),
+    loginGoogle() {   // 只有後台使用
+      const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      return A.signInWithPopup(auth, p);
+    },
     logout: () => A.signOut(auth),
     resetPassword: (email) => A.sendPasswordResetEmail(auth, email),
 
@@ -212,6 +225,7 @@ function createDemoDB() {
       if (!u || u.pwd !== pwd) fail('auth/invalid-credential');
       save('session', email); emit('auth', current());
     },
+    async loginGoogle() { save('session', CONFIG.demoAdmin.email); emit('auth', current()); },   // 示範模式直接以管理員登入
     async logout() { localStorage.removeItem(K + 'session'); emit('auth', null); },
     async resetPassword() {},
 

@@ -11,28 +11,34 @@ let tab = 'orders';
 let filter = 'todo';
 let keyword = '';
 
+/* 後台只能用 Google 帳號登入，由 Google 的兩步驟驗證把關 */
+const LOGIN_ERRORS = {
+  'auth/popup-blocked': '瀏覽器擋住了登入視窗，請允許彈出式視窗後再試一次',
+  'auth/popup-closed-by-user': '登入視窗已關閉，尚未登入',
+  'auth/cancelled-popup-request': '登入視窗已關閉，尚未登入',
+  'auth/network-request-failed': '連線失敗，請檢查網路後再試一次',
+};
 function loginView(el) {
-  el.innerHTML = `<div class="page-head wrap"><h1>登入</h1></div><div class="wrap auth-box"><div class="card"><form id="authForm">
-    <div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div>
-    <div class="field"><label>密碼</label><input name="pwd" type="password" autocomplete="current-password" required></div>
-    <button class="btn block">登入</button></form></div>
-    ${DEMO ? `<p class="small muted" style="text-align:center">示範模式管理員：${esc(CONFIG.demoAdmin.email)} / ${esc(CONFIG.demoAdmin.password)}</p>` : ''}</div>`;
-  $('#authForm').onsubmit = async (e) => {
-    e.preventDefault();
-    const v = Object.fromEntries(new FormData(e.target));
-    const btn = $('button', e.target); btn.disabled = true;
-    try { await S.db.login(v.email.trim(), v.pwd); } catch (ex) { toast(authError(ex)); btn.disabled = false; }
+  el.innerHTML = `<div class="page-head wrap"><h1>登入</h1></div><div class="wrap auth-box"><div class="card">
+    <button class="btn block" id="googleBtn">用 Google 帳號登入</button></div>
+    ${DEMO ? '<p class="small muted" style="text-align:center">示範模式：按下後直接以管理員登入</p>' : ''}</div>`;
+  $('#googleBtn').onclick = async (e) => {
+    const btn = e.currentTarget; btn.disabled = true;
+    try { await S.db.loginGoogle(); } catch (ex) { console.error(ex); toast(LOGIN_ERRORS[ex.code] || authError(ex)); btn.disabled = false; }
   };
+}
+function noAccessView(el) {
+  const { uid, email, googleId } = S.user;
+  el.innerHTML = `<div class="wrap prose"><div class="page-head"><h1>沒有管理權限</h1></div>
+    <p>目前登入：${esc(email)}</p>
+    ${googleId ? `<p>如果這是管理員的 Google 帳號，請到 Firebase 主控台 → Firestore → <code>admins</code> 集合，設定下面這份文件，儲存後重新整理此頁。</p>
+    <div class="card"><p>文件 ID：<code>${esc(uid)}</code></p><p>欄位 <code>google</code>（類型 string）：<code>${esc(googleId)}</code></p></div>`
+    : '<p>後台只接受 Google 登入。請先按右上角登出，再用 Google 帳號登入。</p>'}</div>`;
 }
 
 async function adminView(el, t) {
   if (!S.user) return loginView(el);
-  if (!S.user.isAdmin) {
-    el.innerHTML = `<div class="wrap prose"><div class="page-head"><h1>沒有管理權限</h1></div>
-      <p>這個帳號還不是管理員。請到 Firebase 主控台 → Firestore → 建立集合 <code>admins</code>，文件 ID 填入下面這串會員 ID，欄位隨意（例如 <code>name: 你的名字</code>），儲存後重新整理此頁。</p>
-      <p class="card"><code>${esc(S.user.uid)}</code></p></div>`;
-    return;
-  }
+  if (!S.user.isAdmin) return noAccessView(el);
   const current = pageGuard();
   /* 下單規則需要 config/site 存在：第一次進後台自動建立 */
   if (!(await S.db.getSite())) { await S.db.saveSite(siteForSave(S.site)); toast('已建立商店設定'); }
