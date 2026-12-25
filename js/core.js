@@ -11,7 +11,7 @@ if (window.top !== window.self) { document.documentElement.replaceChildren(); th
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const money = (n) => 'NT$ ' + Number(n || 0).toLocaleString('en-US');
+export const money = (n) => 'NT$\u00a0' + Number(n || 0).toLocaleString('en-US');   // \u00a0：不斷行的空格，金額不會被拆成兩行
 export const SHIP = { '711': '7-11 超商取貨', family: '全家超商取貨' };
 export const PAY = { bank: '銀行匯款', linepay: 'LINE Pay' };
 export const STATUS = { pending: '待付款', reported: '已通知付款', paid: '已確認收款', shipped: '已出貨', done: '已完成', cancelled: '已取消' };
@@ -90,6 +90,7 @@ let router = { needSite: () => false, before() {} };
 /* needSite(頁面)：沒有正確的商店設定就不能顯示；before(路徑)：每次換頁前執行 */
 export function startRouter(opts) { router = { ...router, ...opts }; window.addEventListener('hashchange', render); }
 let renderNo = 0;
+const BASE_TITLE = document.title;   // 商品頁會改標題，換頁時先還原
 /* 在等待資料之前呼叫；之後用回傳的函式確認使用者還在同一頁，避免舊頁面蓋掉新頁面 */
 export const pageGuard = () => { const n = renderNo; return () => n === renderNo; };
 
@@ -100,6 +101,7 @@ export async function render() {
   const [path] = raw.split('#');
   const [name, ...args] = path.split('/').filter(Boolean);
   const fn = routes[name || 'home'] || routes.home;
+  document.title = BASE_TITLE;
   router.before(path); closeModal();
   try {
     await whenSite(router.needSite(name));
@@ -140,13 +142,13 @@ export function watchProducts(all, onChange) {
    訂單顯示
    ================================================================ */
 export function orderItemsHTML(o) {
-  return `<div class="mini-items">${o.items.map((i) => `<div><span>${esc(i.name)}${i.option ? `（${esc(i.option)}）` : ''} × ${i.qty}</span><span>${money(i.price * i.qty)}</span></div>`).join('')}
+  return `<div class="mini-items">${o.items.map((i) => `<div><span>${esc(i.name)}${i.option ? `（${esc(i.option)}）` : ''} <span class="nowrap">× ${i.qty}</span></span><span>${money(i.price * i.qty)}</span></div>`).join('')}
     <div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><span>運費</span><span>${o.shippingFee ? money(o.shippingFee) : '免運'}</span></div>
     <div><b>總計</b><b>${money(o.total)}</b></div></div>`;
 }
 export function ordersTable(list, admin = false) {
   if (!list.length) return '<div class="empty" style="padding:30px">還沒有訂單</div>';
-  return `<div class="table-wrap"><table class="table"><thead><tr><th>編號</th><th>日期</th>${admin ? '<th>顧客</th><th>付款</th>' : ''}<th>金額</th><th>狀態</th></tr></thead><tbody>
+  return `<div class="table-wrap"><table class="table${admin ? ' orders' : ''}"><thead><tr><th>編號</th><th>日期</th>${admin ? '<th>顧客</th><th>付款</th>' : ''}<th>金額</th><th>狀態</th></tr></thead><tbody>
     ${list.map((o) => `<tr class="click" data-oid="${esc(o.id)}"><td>#${o.no}</td><td>${fmtDate(o.createdAt)}</td>
       ${admin ? `<td>${esc(o.customer.name)}</td><td>${PAY[o.payment]}</td>` : ''}<td>${money(o.total)}</td><td><span class="status ${o.status}">${STATUS[o.status]}</span></td></tr>`).join('')}
   </tbody></table></div>`;

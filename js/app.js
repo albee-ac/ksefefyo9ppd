@@ -252,7 +252,7 @@ route('checkout', async (el) => {
         <label class="small" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="agree" style="margin-top:6px"> <span>我已閱讀並同意<a href="#/guide" target="_blank" class="link-btn">購物說明</a>與<a href="#/privacy" target="_blank" class="link-btn">隱私權政策</a></span></label></div>
     </div>
     <div class="card summary"><h3>訂單內容</h3>
-      <div class="mini-items">${lines.map((l) => `<div><span>${esc(l.p.name)}${l.option ? `（${esc(l.option)}）` : ''} × ${l.qty}</span><span>${money(l.sum)}</span></div>`).join('')}</div>
+      <div class="mini-items">${lines.map((l) => `<div><span>${esc(l.p.name)}${l.option ? `（${esc(l.option)}）` : ''} <span class="nowrap">× ${l.qty}</span></span><span>${money(l.sum)}</span></div>`).join('')}</div>
       <div id="sumBox"></div>
       <button class="btn block" id="submitBtn" style="margin-top:18px">確認下單</button>
       <p class="small muted" style="margin:10px 0 0">下單後請依指示付款，確認收款後依序出貨。</p></div>

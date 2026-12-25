@@ -80,7 +80,7 @@ function drawOrders() {
   list.sort((a, b) => b.no - a.no);
   box.innerHTML = `<div class="stat-row">
       <div class="stat"><b>${cnt('reported')}</b><span>待確認收款</span></div><div class="stat"><b>${cnt('paid')}</b><span>待出貨</span></div>
-      <div class="stat"><b>${cnt('pending')}</b><span>待付款</span></div><div class="stat"><b>${money(revenue).replace('NT$ ', '')}</b><span>本月已收款營收</span></div></div>
+      <div class="stat"><b>${cnt('pending')}</b><span>待付款</span></div><div class="stat"><b>${money(revenue).replace(/^NT\$\s/, '')}</b><span>本月已收款營收</span></div></div>
     <div class="toolbar"><div class="filters" style="margin:0;justify-content:flex-start">${Object.entries(FILTERS).map(([k, [n]]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${n}</button>`).join('')}</div>
       <input id="okw" type="search" placeholder="搜尋編號、姓名、電話、末五碼" value="${esc(keyword)}"></div>
     <div id="otable">${ordersTable(list, true)}</div>`;
@@ -176,7 +176,7 @@ function drawProducts() {
   const box = $('#adminBody');
   const list = [...S.products].sort((a, b) => (a.sort ?? 999) - (b.sort ?? 999));
   box.innerHTML = `<div class="toolbar"><span class="muted small">共 ${list.length} 件商品</span><button class="btn sm" id="newP">＋ 新增商品</button></div>
-    <div class="table-wrap"><table class="table"><thead><tr><th></th><th>商品</th><th>分類</th><th>價格</th><th>庫存</th><th>狀態</th><th></th></tr></thead><tbody>
+    <div class="table-wrap"><table class="table products"><thead><tr><th></th><th>商品</th><th>分類</th><th>價格</th><th>庫存</th><th>狀態</th><th></th></tr></thead><tbody>
     ${list.map((p) => `<tr><td><img src="${esc(safeUrl(p.images?.[0]) || 'images/placeholder.svg')}" alt=""></td><td>${esc(p.name)}${p.isNew ? ' <span class="status">NEW</span>' : ''}</td>
       <td>${esc(p.category || '')}</td><td>${money(p.price)}</td><td>${typeof p.stock === 'number' ? (p.stock <= 0 ? '<span class="warn-text">售完</span>' : p.stock) : '不限'}</td>
       <td>${p.active === false ? '<span class="status cancelled">下架</span>' : '<span class="status paid">上架中</span>'}</td>
