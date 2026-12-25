@@ -1,7 +1,7 @@
 /* 資料層：示範模式（資料存在瀏覽器 localStorage）。介面要和 db-firebase.js 一致 */
 import { CONFIG } from './config.js';
 import { demoProducts } from './demo-data.js';
-import { PWD_MIN, STATE_CHANGED, stockPlan } from './logic.js';
+import { OLDER_PAGE, OPEN_STATUS, PWD_MIN, STATE_CHANGED, stockPlan, twMonthStart } from './logic.js';
 
 export function createDemoDB() {
   const K = 'zvon_demo_';
@@ -65,7 +65,16 @@ export function createDemoDB() {
     },
     async getOrder(id) { return orders().find((o) => o.id === id) || null; },
     async myOrders(uid) { return orders().filter((o) => o.userId === uid); },
-    watchAllOrders(cb) { listeners.orders.add(cb); setTimeout(() => cb(orders())); return () => listeners.orders.delete(cb); },
+    watchOrders(cb) {
+      const since = twMonthStart(Date.now()).toISOString(); let shown = 0;
+      const f = () => {
+        const old = orders().filter((o) => o.createdAt < since).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const page = new Set(old.slice(0, shown).map((o) => o.id));
+        cb(orders().filter((o) => o.createdAt >= since || OPEN_STATUS.includes(o.status) || page.has(o.id)), old.length > shown);
+      };
+      listeners.orders.add(f); setTimeout(f);
+      return { stop: () => listeners.orders.delete(f), async loadOlder() { shown += OLDER_PAGE; f(); } };
+    },
     async reportPayment(id, report) { return this.updateOrder(id, { payReport: report, status: 'reported' }); },
     async updateOrder(id, patch, note) {
       const all = orders(); const o = all.find((x) => x.id === id);

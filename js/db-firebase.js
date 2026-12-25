@@ -1,6 +1,6 @@
 /* 資料層：正式上線（Firestore + Auth + 選用 Storage）。介面要和 db-demo.js 一致 */
 import { CONFIG } from './config.js';
-import { STATE_CHANGED, qtyByProduct, stockPlan } from './logic.js';
+import { OLDER_PAGE, OPEN_STATUS, STATE_CHANGED, qtyByProduct, stockPlan, twMonthStart } from './logic.js';
 
 const FB_VER = '12.15.0';   // 換版本時同步改 package.json，漏洞示警才會準
 const fb = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
@@ -41,7 +41,7 @@ export async function createFirebaseDB() {
   if (S) S.storage = S.mod.getStorage(app);
 
   const { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
-    addDoc, query, where, onSnapshot, runTransaction, writeBatch, serverTimestamp } = F;
+    addDoc, query, where, orderBy, limit, startAfter, onSnapshot, runTransaction, writeBatch, serverTimestamp } = F;
   const withId = (d) => ({ id: d.id, ...d.data() });
   const ts = (v) => (v && v.toDate ? v.toDate().toISOString() : v);
   const noteRef = (id) => doc(db, 'orders', id, 'private', 'admin');
@@ -134,8 +134,40 @@ export async function createFirebaseDB() {
       const s = await getDocs(query(collection(db, 'orders'), where('userId', '==', uid)));
       return s.docs.map((d) => fixOrder(withId(d)));
     },
-    watchAllOrders(cb) {
-      return onSnapshot(collection(db, 'orders'), (snap) => cb(snap.docs.map((d) => fixOrder(withId(d)))));
+    /* 後台訂單：即時監看未結束與本月的訂單，更早的分批讀取，避免每次打開都讀完全部（用掉免費額度）。
+       cb(訂單清單, 是否還有更早的)。回傳 { stop, loadOlder } */
+    watchOrders(cb, onError) {
+      const col = collection(db, 'orders'), since = twMonthStart(Date.now());
+      const live = [null, null], older = new Map();
+      let more = false, cursor = null, stopped = false;
+      const isLive = (id) => live.some((m) => m?.has(id));
+      const push = () => {
+        if (stopped || live.includes(null)) return;      // 兩個清單都到齊才顯示，避免數字跳動
+        cb([...new Map([...older, ...live[0], ...live[1]]).values()], more);
+      };
+      /* 離開即時清單的訂單（例如把上個月的訂單標記完成）改放到較早的清單，才不會從畫面消失 */
+      const keep = async (ref) => {
+        const s = await getDoc(ref);
+        if (s.exists()) older.set(s.id, fixOrder(withId(s))); else older.delete(ref.id);
+        if (!isLive(ref.id)) push();
+      };
+      const watch = (i, q) => onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+        if (live[i] ? !snap.docChanges().length : snap.metadata.fromCache) return;      // 第一次要等伺服器的完整結果，暫存的可能不齊
+        live[i] = new Map(snap.docs.map((d) => [d.id, fixOrder(withId(d))]));
+        for (const c of snap.docChanges()) if (c.type === 'removed') keep(c.doc.ref).catch(onError);
+        push();
+      }, onError);
+      const olderQuery = (n) => query(col, where('createdAt', '<', since), orderBy('createdAt', 'desc'), ...(cursor ? [startAfter(cursor)] : []), limit(n));
+      const stops = [watch(0, query(col, where('status', 'in', OPEN_STATUS))), watch(1, query(col, where('createdAt', '>=', since)))];
+      getDocs(olderQuery(1)).then((s) => { more = !s.empty; push(); }).catch(onError);
+      return {
+        stop() { stopped = true; stops.forEach((f) => f()); },
+        async loadOlder() {
+          const s = await getDocs(olderQuery(OLDER_PAGE));
+          s.docs.forEach((d) => older.set(d.id, fixOrder(withId(d))));
+          cursor = s.docs.at(-1) || cursor; more = s.size === OLDER_PAGE; push();
+        },
+      };
     },
     reportPayment: (id, report) => updateDoc(doc(db, 'orders', id),
       { payReport: report, status: 'reported', updatedAt: serverTimestamp() }),

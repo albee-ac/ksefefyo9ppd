@@ -12,6 +12,11 @@ export const money = (n) => 'NT$\u00a0' + Number(n || 0).toLocaleString('en-US')
 /* 台灣時區（UTC+8）的年月，例如 2026-12 */
 export const twMonth = (t) => { const d = new Date(new Date(t ?? NaN).getTime() + 8 * 36e5); return isNaN(d) ? '' : d.toISOString().slice(0, 7); };
 
+/* 後台一開始只讀「還沒結束的訂單」和「本月的訂單」，其餘按按鈕再分批讀取 */
+export const OPEN_STATUS = ['pending', 'reported', 'paid', 'shipped'];
+export const OLDER_PAGE = 50;
+export const twMonthStart = (t) => new Date(twMonth(t) + '-01T00:00:00+08:00');
+
 export function shippingFeeOf(site, subtotal, method) {
   if (!method) return 0;
   return subtotal >= Number(site.freeShippingThreshold) ? 0 : Number(site.shippingFees[method] ?? 0);

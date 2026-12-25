@@ -6,8 +6,9 @@ import { S, $, $$, esc, money, toast, openModal, closeModal, go, STATUS, SHIP, P
   reloadSite, authError, safeUrl, route, render, startRouter, watchProducts, whenProducts, pageGuard, connect } from './core.js';
 
 const TABS = [['orders', '訂單'], ['products', '商品'], ['settings', '商店設定']];
-let unsub = null;
+let watcher = null;      // 訂單監看：{ stop, loadOlder }
 let orders = [];
+let hasOlder = false;    // 還有更早、尚未讀取的訂單
 let tab = 'orders';
 let filter = 'todo';
 let keyword = '';
@@ -52,7 +53,10 @@ async function adminView(el, t) {
       <div class="tabs">${TABS.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div id="adminBody"></div></div>`;
   $$('[data-tab]', el).forEach((b) => b.onclick = () => go('#/' + b.dataset.tab));
-  if (!unsub) unsub = S.db.watchAllOrders((list) => { orders = list; if (tab === 'orders' && $('#adminBody')) drawOrders(); });
+  if (!watcher) {
+    watcher = S.db.watchOrders((list, more) => { orders = list; hasOlder = more; if (tab === 'orders' && $('#adminBody')) drawOrders(); },
+      (e) => { console.error(e); toast('訂單讀取失敗：' + authError(e)); });
+  }
   ({ orders: drawOrders, products: drawProducts, settings: drawSettings })[tab]();
 }
 
@@ -82,7 +86,14 @@ function drawOrders() {
       <div class="stat"><b>${cnt('pending')}</b><span>待付款</span></div><div class="stat"><b>${money(revenue).replace(/^NT\$\s/, '')}</b><span>本月已收款營收</span></div></div>
     <div class="toolbar"><div class="filters" style="margin:0;justify-content:flex-start">${Object.entries(FILTERS).map(([k, [n]]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${n}</button>`).join('')}</div>
       <input id="okw" type="search" placeholder="搜尋編號、姓名、電話、末五碼" value="${esc(keyword)}"></div>
-    <div id="otable">${ordersTable(list, true)}</div>`;
+    <div id="otable">${ordersTable(list, true)}</div>
+    ${hasOlder ? `<div style="text-align:center;margin-top:18px"><button class="btn ghost sm" id="olderBtn">載入更早的訂單</button>
+      <p class="small muted" style="margin:8px 0 0">目前顯示未結束的訂單和本月的訂單，搜尋也只找已載入的訂單。</p></div>` : ''}`;
+  const older = $('#olderBtn');
+  if (older) older.onclick = async () => {
+    older.disabled = true;
+    try { await watcher.loadOlder(); } catch (e) { toast('訂單讀取失敗：' + authError(e)); older.disabled = false; }
+  };
   $$('[data-f]', box).forEach((b) => b.onclick = () => { filter = b.dataset.f; drawOrders(); });
   const kw = $('#okw'); kw.oninput = () => { keyword = kw.value.trim(); const pos = kw.selectionStart; drawOrders(); const n = $('#okw'); n.focus(); n.setSelectionRange(pos, pos); };
   $$('tr[data-oid]', box).forEach((tr) => tr.onclick = () => orderModal(tr.dataset.oid));
@@ -287,8 +298,8 @@ route('home', (el) => adminView(el, 'orders'));
   $('#logoutBtn').onclick = async () => { await S.db.logout(); toast('已登出'); };
   S.db.onAuth((u) => {
     S.user = u; $('#logoutBtn').hidden = !u;
-    if (unsub) { unsub(); unsub = null; }
-    orders = [];
+    if (watcher) { watcher.stop(); watcher = null; }
+    orders = []; hasOlder = false;
     watchProducts(!!u?.isAdmin, (redraw) => { if (redraw && S.user?.isAdmin && tab === 'products' && $('#adminBody')) drawProducts(); });
     render();
   }, true);

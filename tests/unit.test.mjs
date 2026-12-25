@@ -25,6 +25,8 @@ test('月份用台灣時間計算', () => {
   assert.equal(L.twMonth('2026-12-31T15:59:59Z'), '2026-12');
   assert.equal(L.twMonth('2026-12-31T16:00:00Z'), '2027-01');
   assert.equal(L.twMonth(undefined), '');
+  assert.equal(L.twMonthStart('2026-12-31T16:00:00Z').toISOString(), '2026-12-31T16:00:00.000Z');
+  assert.equal(L.twMonthStart('2026-12-31T15:59:59Z').toISOString(), '2026-11-30T16:00:00.000Z');
 });
 test('同商品不同款式合併計算數量', () => {
   assert.deepEqual(L.qtyByProduct([{ id: 'a', qty: 2 }, { id: 'b', qty: 1 }, { id: 'a', qty: 3 }]), { a: 5, b: 1 });

@@ -155,6 +155,22 @@ try {
     const { S } = await core(); $(`tr[data-oid="${id}"]`).click(); await until(() => !$('#adminNote').disabled); $('#adminNote').value = '機密備註'; clearToast(); $('[data-act=note]').click(); await toastIs('已儲存備註');
     if (JSON.stringify(await S.db.getOrder(id)).includes('機密備註')) throw new Error('備註外洩'); $('.modal-close').click();
   }, orderId));
+  await test('訂單分批讀取：先顯示未結束與本月的，按按鈕才載入更早的', async () => {
+    await run(async (id) => {
+      const { S } = await core(); const o = await S.db.getOrder(id); const all = JSON.parse(localStorage.getItem('zvon_demo_orders'));
+      const old = (i, status) => ({ ...o, id: 'old' + i, no: 100 + i, status, createdAt: new Date(Date.UTC(2020, 0, 1) + i * 36e5).toISOString() });
+      for (let i = 0; i < 60; i++) all.push(old(i, i === 0 ? 'paid' : 'done'));
+      localStorage.setItem('zvon_demo_orders', JSON.stringify(all));
+    }, orderId);
+    await open(ADMIN);
+    await run(async () => {
+      const rows = () => $$('tr[data-oid]').length; await until(() => $('[data-f=all]')); $('[data-f=all]').click();
+      await until(() => rows() === 3, '3 筆'); $('#olderBtn').click(); await until(() => rows() === 53, '53 筆');
+      $('#olderBtn').click(); await until(() => rows() === 62 && !$('#olderBtn'), '62 筆且按鈕消失');
+      const all = JSON.parse(localStorage.getItem('zvon_demo_orders')).filter((o) => !o.id.startsWith('old'));
+      localStorage.setItem('zvon_demo_orders', JSON.stringify(all));
+    });
+  });
   await test('新增下架商品、修改運費', () => run(async () => {
     go('#/products'); await until(() => $('#newP')); $('#newP').click(); const f = $('#pForm').elements;
     f.name.value = '隱藏商品'; f.price.value = 100; f.active.checked = false; $('#pForm').requestSubmit(); await until(() => $('#adminBody').textContent.includes('隱藏商品'));
