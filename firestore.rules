@@ -12,30 +12,41 @@ service cloud.firestore {
     function site() { return get(/databases/$(database)/documents/config/site).data; }
     function product(id) { return get(/databases/$(database)/documents/products/$(id)).data; }
 
-    // ---- 單一商品明細：價格必須等於資料庫裡的售價，且商品為上架中 ----
-    function itemOk(items, i) {
-      return items.size() <= i || (
-        items[i].keys().hasOnly(['id', 'name', 'price', 'qty', 'option'])
-        && items[i].id is string
-        && items[i].qty is int && items[i].qty >= 1 && items[i].qty <= 99
-        && items[i].option is string && items[i].option.size() <= 40
-        && items[i].price == product(items[i].id).price
-        && items[i].name == product(items[i].id).name
-        && product(items[i].id).active != false
-      );
+    function text(v, max) { return v is string && v.size() <= max; }
+
+    // ---- 單一商品明細：名稱、價格、款式、庫存都以資料庫為準，且商品為上架中 ----
+    // 每個商品只讀取一次；規則單次最多 1000 個運算，改動後要重跑測試
+    function itemOk(it) {
+      let p = product(it.id);
+      return it == {'id': it.id, 'name': p.name, 'price': p.price, 'qty': it.qty, 'option': it.option}
+        && it.qty is int && it.qty > 0 && it.qty < 100
+        && (p.get('stock', null) == null || it.qty <= p.stock)
+        && (it.option == '' ? p.get('options', []) == [] : it.option in p.options)
+        && p.get('active', true);
     }
-    function line(items, i) { return items.size() <= i ? 0 : items[i].price * items[i].qty; }
+    function line(it) { return it.price * it.qty; }
+    // 一筆訂單最多 6 種（js/app.js 的 MAX_ITEMS 與 README 要一致）；檢查到最後一件就停
     function itemsOk(it) {
-      return itemOk(it, 0) && itemOk(it, 1) && itemOk(it, 2) && itemOk(it, 3) && itemOk(it, 4)
-          && itemOk(it, 5) && itemOk(it, 6) && itemOk(it, 7) && itemOk(it, 8) && itemOk(it, 9);
+      let n = it.size();
+      return n >= 1 && n <= 6 && itemOk(it[0])
+        && (n < 2 || (itemOk(it[1])
+        && (n < 3 || (itemOk(it[2])
+        && (n < 4 || (itemOk(it[3])
+        && (n < 5 || (itemOk(it[4])
+        && (n < 6 || itemOk(it[5]))))))))));
     }
     function itemsSum(it) {
-      return line(it, 0) + line(it, 1) + line(it, 2) + line(it, 3) + line(it, 4)
-           + line(it, 5) + line(it, 6) + line(it, 7) + line(it, 8) + line(it, 9);
+      let n = it.size();
+      return line(it[0])
+        + (n < 2 ? 0 : line(it[1])
+        + (n < 3 ? 0 : line(it[2])
+        + (n < 4 ? 0 : line(it[3])
+        + (n < 5 ? 0 : line(it[4])
+        + (n < 6 ? 0 : line(it[5]))))));
     }
 
     // ---- 新訂單驗證：金額、運費、編號都在伺服器端重新檢查 ----
-    function validOrder(o) {
+    function validOrder(id, o) {
       let s = site();
       return o.keys().hasOnly(['userId', 'customer', 'shipping', 'payment', 'items', 'subtotal',
                                'shippingFee', 'total', 'note', 'status', 'no', 'createdAt', 'updatedAt'])
@@ -43,38 +54,79 @@ service cloud.firestore {
         && (o.userId == null || (signedIn() && o.userId == request.auth.uid))
         && o.payment in ['bank', 'linepay']
         && o.customer.keys().hasOnly(['name', 'phone', 'email'])
-        && o.customer.name is string && o.customer.name.size() > 0 && o.customer.name.size() <= 40
+        && text(o.customer.name, 40) && o.customer.name != ''
         && o.customer.phone is string && o.customer.phone.matches('^09[0-9]{8}$')
-        && o.customer.email is string && o.customer.email.size() <= 120
+        && text(o.customer.email, 120)
         && o.shipping.keys().hasOnly(['method', 'storeName', 'storeId'])
         && o.shipping.method in ['711', 'family']
-        && o.shipping.storeName is string && o.shipping.storeName.size() > 0 && o.shipping.storeName.size() <= 60
-        && o.shipping.storeId is string && o.shipping.storeId.size() <= 20
-        && o.note is string && o.note.size() <= 500
-        && o.items is list && o.items.size() >= 1 && o.items.size() <= 10
+        && text(o.shipping.storeName, 60) && o.shipping.storeName != ''
+        && text(o.shipping.storeId, 20)
+        && text(o.note, 500)
+        && o.items is list
         && itemsOk(o.items)
         && o.subtotal is int && o.subtotal == itemsSum(o.items)
         && o.shippingFee == (o.subtotal >= s.freeShippingThreshold ? 0 : s.shippingFees[o.shipping.method])
         && o.total == o.subtotal + o.shippingFee
-        && o.no == getAfter(/databases/$(database)/documents/counters/orders).data.value
+        && getAfter(/databases/$(database)/documents/counters/last).data
+           == {'orderId': id, 'no': o.no, 'at': request.time}
         && o.createdAt == request.time && o.updatedAt == request.time;
     }
 
-    // ---- 顧客回報付款：只能改付款回報欄位 ----
-    function validReport() {
+    // ---- 訂單編號：計數器只能和「同一次寫入的新訂單」一起加 1 ----
+    function newOrderNo(v) {
+      let last = getAfter(/databases/$(database)/documents/counters/last).data;
+      return request.resource.data.keys().hasOnly(['value'])
+        && last.no == v && last.at == request.time;
+    }
+    function validLast(l) {
+      let counter = /databases/$(database)/documents/counters/orders;
+      let order = /databases/$(database)/documents/orders/$(l.orderId);
+      return l.keys().hasOnly(['orderId', 'no', 'at'])
+        && l.at == request.time
+        && (!exists(counter) || get(counter).data.value == l.no - 1)
+        && getAfter(counter).data.value == l.no
+        && !exists(order)
+        && getAfter(order).data.no == l.no;
+    }
+
+    // ---- 顧客回報付款：只有待付款的訂單可回報一次，只能改付款回報欄位 ----
+    function validReport(id) {
       let n = request.resource.data;
-      return resource.data.status in ['pending', 'reported']
+      let r = n.payReport;
+      return resource.data.status == 'pending'
         && n.diff(resource.data).affectedKeys().hasOnly(['payReport', 'status', 'updatedAt'])
         && n.status == 'reported'
         && n.updatedAt == request.time
-        && n.payReport.keys().hasOnly(['last5', 'paidAt', 'amount', 'msg', 'at', 'proofUrl'])
-        && n.payReport.last5 is string && n.payReport.last5.size() <= 5
-        && n.payReport.msg is string && n.payReport.msg.size() <= 300
-        && n.payReport.proofUrl is string && n.payReport.proofUrl.size() <= 1000;
+        && r.keys().hasOnly(['last5', 'paidAt', 'amount', 'msg', 'at', 'proofUrl'])
+        && text(r.last5, 5)
+        && r.paidAt is string && r.paidAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$')
+        && r.amount is int && r.amount >= 0 && r.amount <= 10000000
+        && text(r.msg, 300)
+        && text(r.at, 30)
+        && r.proofUrl is string && (r.proofUrl == '' || (r.proofUrl.size() <= 500 && r.proofUrl.matches(
+             '^https://firebasestorage[.]googleapis[.]com/v0/b/zvon-accessories[.]firebasestorage[.]app/o/payments%2F'
+             + id + '%2F[A-Za-z0-9._-]+[?]alt=media&token=[A-Za-z0-9-]+$')));
+    }
+
+    // ---- 會員資料：只收網站會用到的欄位，並限制長度 ----
+    function validMember(m) {
+      return m.keys().hasOnly(['name', 'email', 'createdAt', 'defaults'])
+        && text(m.get('name', ''), 100)
+        && text(m.get('email', ''), 254)
+        && (!('createdAt' in m) || m.createdAt is timestamp)
+        && (!('defaults' in m) || validDefaults(m.defaults));
+    }
+    function validDefaults(d) {
+      return d is map
+        && d.keys().hasOnly(['name', 'phone', 'email', 'ship', 'storeName', 'storeId'])
+        && text(d.get('name', ''), 40) && text(d.get('phone', ''), 10) && text(d.get('email', ''), 120)
+        && d.get('ship', '') in ['', '711', 'family']
+        && text(d.get('storeName', ''), 60) && text(d.get('storeId', ''), 20);
     }
 
     match /products/{id} {
-      allow read: if true;
+      // 下架商品只有管理員看得到；前台查詢必須帶 active == true
+      allow read: if resource.data.active == true || isAdmin();
       allow write: if isAdmin();
     }
     match /config/{id} {
@@ -86,23 +138,35 @@ service cloud.firestore {
       allow write: if false;            // 只能從 Firebase 主控台新增管理員
     }
     match /members/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
-      allow read: if isAdmin();
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid && validMember(request.resource.data);
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
     match /counters/orders {
       allow read: if true;
-      allow create: if request.resource.data.keys().hasOnly(['value']) && request.resource.data.value == 1001;
-      allow update: if request.resource.data.keys().hasOnly(['value'])
-                    && request.resource.data.value == resource.data.value + 1;
+      allow create: if request.resource.data.value == 1001 && newOrderNo(1001);
+      allow update: if request.resource.data.value == resource.data.value + 1
+                    && newOrderNo(request.resource.data.value);
       allow delete: if isAdmin();          // 管理員可重設訂單編號
+    }
+    match /counters/last {
+      // 內含最新訂單的 ID，知道 ID 就能看到訂單，所以不可公開讀取
+      allow read: if isAdmin();
+      allow create, update: if validLast(request.resource.data);
     }
     match /orders/{id} {
       // 訂單 ID 是 20 碼隨機字串，知道連結的人才看得到單筆訂單；不能列出別人的訂單
       allow get: if true;
       allow list: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
-      allow create: if validOrder(request.resource.data);
-      allow update: if isAdmin() || validReport();
+      allow create: if validOrder(id, request.resource.data);
+      // 訂單本身可被持有連結的人讀取，內部備註一律放在 private 子集合，不可再寫入訂單
+      allow update: if (isAdmin() && request.resource.data.get('adminNote', '') in ['', resource.data.get('adminNote', '')])
+                    || validReport(id);
       allow delete: if isAdmin();
+
+      match /private/{doc} {
+        allow read, write: if isAdmin();
+      }
     }
   }
 }

@@ -9,6 +9,30 @@ const fb = (m) => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js
 
 export const DEMO = !CONFIG.firebase.apiKey;
 
+/* 同一商品的不同款式共用庫存，合併計算數量：{ 商品 ID: 總數量 } */
+export function qtyByProduct(items) {
+  const m = {};
+  for (const i of items) m[i.id] = (m[i.id] || 0) + Number(i.qty);
+  return m;
+}
+/* 計算確認收款（扣庫存）或取消（補回）後的庫存。
+   扣除時記下實際扣掉的數量（stockTaken），取消時只補回這個數量 */
+function stockPlan(o, sign, stockOf) {
+  const changes = {}, short = [];
+  const patch = { stockDeducted: sign < 0, stockTaken: {} };
+  if (sign < 0 ? o.stockDeducted : !o.stockDeducted) return { changes, short, patch: {} };
+  const want = qtyByProduct(o.items);
+  for (const id of Object.keys(want)) {
+    const stock = stockOf(id);
+    if (typeof stock !== 'number') continue;      // 不限數量或商品已刪除
+    const n = sign < 0 ? Math.min(want[id], Math.max(0, stock)) : (o.stockTaken ? o.stockTaken[id] || 0 : want[id]);
+    if (sign < 0) { patch.stockTaken[id] = n; if (n < want[id]) short.push(id); }
+    if (n) changes[id] = stock + sign * n;
+  }
+  return { changes, short, patch };
+}
+const STATE_CHANGED = '訂單狀態已經變更，請重新開啟訂單再操作';
+
 /* ---------------------------------------------------------------- */
 /*  Firebase                                                         */
 /* ---------------------------------------------------------------- */
@@ -17,16 +41,18 @@ async function createFirebaseDB() {
     import(fb('app')), import(fb('auth')), import(fb('firestore')),
   ]);
   const app = initializeApp(CONFIG.firebase);
-  const auth = A.getAuth(app);
+  /* 只用 Email 登入，不載入第三方登入視窗的程式（CSP 也不允許） */
+  const auth = A.initializeAuth(app, { persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence] });
   const db = F.getFirestore(app);
   let S = null;
   if (CONFIG.useStorage) S = { mod: await import(fb('storage')) };
   if (S) S.storage = S.mod.getStorage(app);
 
   const { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
-    addDoc, query, where, onSnapshot, runTransaction, serverTimestamp } = F;
+    addDoc, query, where, onSnapshot, runTransaction, writeBatch, serverTimestamp } = F;
   const withId = (d) => ({ id: d.id, ...d.data() });
   const ts = (v) => (v && v.toDate ? v.toDate().toISOString() : v);
+  const noteRef = (id) => doc(db, 'orders', id, 'private', 'admin');
   const fixOrder = (o) => ({ ...o, createdAt: ts(o.createdAt), updatedAt: ts(o.updatedAt) });
 
   async function isAdmin(uid) {
@@ -34,15 +60,16 @@ async function createFirebaseDB() {
   }
 
   return {
-    onAuth(cb) {
+    /* withAdmin：後台才需要查詢是否為管理員 */
+    onAuth(cb, withAdmin = false) {
       return A.onAuthStateChanged(auth, async (u) => {
         if (!u) return cb(null);
-        cb({ uid: u.uid, email: u.email, isAdmin: await isAdmin(u.uid) });
+        cb({ uid: u.uid, email: u.email, isAdmin: withAdmin && await isAdmin(u.uid) });
       });
     },
     async register(email, pwd, name) {
       const c = await A.createUserWithEmailAndPassword(auth, email, pwd);
-      await setDoc(doc(db, 'members', c.user.uid), { name, email, createdAt: serverTimestamp() });
+      await setDoc(doc(db, 'members', c.user.uid), { name: name.slice(0, 100), email, createdAt: serverTimestamp() });
     },
     login: (email, pwd) => A.signInWithEmailAndPassword(auth, email, pwd),
     logout: () => A.signOut(auth),
@@ -60,8 +87,15 @@ async function createFirebaseDB() {
     },
     saveSite: (data) => setDoc(doc(db, 'config', 'site'), data),
 
-    watchProducts(cb) {
-      return onSnapshot(collection(db, 'products'), (snap) => cb(snap.docs.map(withId)));
+    /* 訪客只能讀上架中的商品；all = true（管理員）才讀全部 */
+    watchProducts(cb, onError, all = false) {
+      const col = collection(db, 'products');
+      let first = true;
+      return onSnapshot(all ? col : query(col, where('active', '==', true)), { includeMetadataChanges: true }, (snap) => {
+        if (snap.empty && snap.metadata.fromCache) return;      // 還沒連上伺服器，不能當成沒有商品
+        if (!first && !snap.docChanges().length) return;
+        first = false; cb(snap.docs.map(withId));
+      }, onError);
     },
     async saveProduct(p) {
       const { id, ...data } = p;
@@ -74,14 +108,21 @@ async function createFirebaseDB() {
     async createOrder(order) {
       const cref = doc(db, 'counters', 'orders');
       const oref = doc(collection(db, 'orders'));
-      const no = await runTransaction(db, async (tx) => {
+      const attempt = () => runTransaction(db, async (tx) => {
         const c = await tx.get(cref);
         const next = c.exists() ? c.data().value + 1 : 1001;
         tx.set(cref, { value: next });
+        tx.set(doc(db, 'counters', 'last'), { orderId: oref.id, no: next, at: serverTimestamp() });
         tx.set(oref, { ...order, no: next, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
         return next;
       });
-      return { id: oref.id, no };
+      /* 兩人同時下單時，較晚的一筆會因編號已被用掉而被規則拒絕，重新取號再試 */
+      for (let left = 3; ; left--) {
+        try { return { id: oref.id, no: await attempt() }; } catch (e) {
+          if (e.code !== 'permission-denied' || !left) throw e;
+          await new Promise((r) => setTimeout(r, 150 + Math.random() * 350));
+        }
+      }
     },
     async getOrder(id) {
       const s = await getDoc(doc(db, 'orders', id));
@@ -96,7 +137,35 @@ async function createFirebaseDB() {
     },
     reportPayment: (id, report) => updateDoc(doc(db, 'orders', id),
       { payReport: report, status: 'reported', updatedAt: serverTimestamp() }),
-    updateOrder: (id, patch) => updateDoc(doc(db, 'orders', id), { ...patch, updatedAt: serverTimestamp() }),
+    /* 內部備註存在只有管理員能讀的子集合；note 為 undefined 時不動備註 */
+    async updateOrder(id, patch, note) {
+      const b = writeBatch(db);
+      b.update(doc(db, 'orders', id), { ...patch, updatedAt: serverTimestamp() });
+      if (note !== undefined) b.set(noteRef(id), { note, updatedAt: serverTimestamp() });
+      await b.commit();
+    },
+    /* 改狀態並調整庫存（sign：-1 扣除、+1 補回），用交易避免重複扣或補回過多。
+       from：允許的原狀態。回傳庫存不足的商品 ID */
+    settleOrder: (id, sign, from, patch, note) => runTransaction(db, async (tx) => {
+      const oref = doc(db, 'orders', id);
+      const s = await tx.get(oref);
+      if (!s.exists() || !from.includes(s.data().status)) throw new Error(STATE_CHANGED);
+      const o = s.data(); const stock = {};
+      for (const pid of Object.keys(qtyByProduct(o.items))) {
+        const p = await tx.get(doc(db, 'products', pid));
+        stock[pid] = p.exists() ? p.data().stock : undefined;
+      }
+      const plan = stockPlan(o, sign, (pid) => stock[pid]);
+      for (const [pid, n] of Object.entries(plan.changes)) tx.update(doc(db, 'products', pid), { stock: n });
+      tx.update(oref, { ...patch, ...plan.patch, updatedAt: serverTimestamp() });
+      if (note !== undefined) tx.set(noteRef(id), { note, updatedAt: serverTimestamp() });
+      return plan.short;
+    }),
+    async getOrderNote(id) {
+      const s = await getDoc(noteRef(id));
+      return s.exists() ? s.data().note || '' : '';
+    },
+    saveOrderNote: (id, note) => setDoc(noteRef(id), { note, updatedAt: serverTimestamp() }),
 
     storageEnabled: !!S,
     async upload(file, path) {
@@ -133,7 +202,7 @@ function createDemoDB() {
     async register(email, pwd, name) {
       const all = users();
       if (all[email]) fail('auth/email-already-in-use');
-      if (pwd.length < 6) fail('auth/weak-password');
+      if (pwd.length < 12) fail('auth/weak-password');
       all[email] = { uid: 'u-' + rid(), pwd }; save('users', all);
       save('member_' + all[email].uid, { name, email });
       save('session', email); emit('auth', current());
@@ -152,7 +221,10 @@ function createDemoDB() {
     async getSite() { return load('site', null); },
     async saveSite(data) { save('site', data); },
 
-    watchProducts(cb) { listeners.products.add(cb); setTimeout(() => cb(products())); return () => listeners.products.delete(cb); },
+    watchProducts(cb, onError, all = false) {
+      const f = (list) => cb(all ? list : list.filter((p) => p.active !== false));
+      listeners.products.add(f); setTimeout(() => listeners.products.has(f) && f(products())); return () => listeners.products.delete(f);
+    },
     async saveProduct(p) {
       const all = products(); const id = p.id || rid();
       const i = all.findIndex((x) => x.id === id);
@@ -171,10 +243,23 @@ function createDemoDB() {
     async myOrders(uid) { return orders().filter((o) => o.userId === uid); },
     watchAllOrders(cb) { listeners.orders.add(cb); setTimeout(() => cb(orders())); return () => listeners.orders.delete(cb); },
     async reportPayment(id, report) { return this.updateOrder(id, { payReport: report, status: 'reported' }); },
-    async updateOrder(id, patch) {
+    async updateOrder(id, patch, note) {
       const all = orders(); const o = all.find((x) => x.id === id);
+      if (note !== undefined) save('note_' + id, note);
       Object.assign(o, patch, { updatedAt: now() }); save('orders', all); emit('orders', all);
     },
+    async settleOrder(id, sign, from, patch, note) {
+      const o = orders().find((x) => x.id === id);
+      if (!o || !from.includes(o.status)) throw new Error(STATE_CHANGED);
+      const all = products();
+      const plan = stockPlan(o, sign, (pid) => all.find((p) => p.id === pid)?.stock);
+      for (const p of all) if (p.id in plan.changes) p.stock = plan.changes[p.id];
+      save('products', all); emit('products', all);
+      await this.updateOrder(id, { ...patch, ...plan.patch }, note);
+      return plan.short;
+    },
+    async getOrderNote(id) { return load('note_' + id, ''); },
+    async saveOrderNote(id, note) { save('note_' + id, note); },
 
     storageEnabled: true,
     upload(file) {   // 示範模式：轉成壓縮後的 data URL

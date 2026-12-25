@@ -1,0 +1,15 @@
+# gitleaks 設定：沿用內建規則，只放行 Firebase 網頁金鑰
+title = "gitleaks config"
+
+[extend]
+useDefault = true
+
+# Firebase 網頁金鑰本來就會公開在網站上，並已限制可使用的網域。
+# 必須「檔案」和「金鑰開頭」都相符才放行，其他金鑰仍會被抓到。
+# 更換金鑰時，這裡的開頭也要一起改。
+[[allowlists]]
+description = "Firebase web API key in js/config.js"
+targetRules = ["gcp-api-key", "generic-api-key"]
+condition = "AND"
+paths = ['''^js/config\.js$''']
+regexes = ['''^AIzaSyAS1I1PH4fv''']

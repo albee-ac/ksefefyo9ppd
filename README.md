@@ -16,7 +16,8 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 | `css/style.css` | 所有樣式（顏色在最上面的 `:root` 可以改） |
 | `js/config.js` | **設定檔：上線前只需要改這裡** |
 | `js/app.js` | 前台：首頁、商品、購物車、結帳、訂單、會員 |
-| `js/admin.js` | 管理後台 |
+| `js/core.js` | 前台與後台共用的工具、狀態、路由 |
+| 根目錄另一個 `.html` 與 `js/` 內同名的 `.js` | 管理後台（獨立網頁，檔名刻意不寫在這裡） |
 | `js/db.js` | 資料存取（Firebase／示範模式） |
 | `firestore.rules` | 資料庫安全規則（要貼到 Firebase） |
 | `storage.rules` | 圖片上傳安全規則（有開圖片上傳才需要） |
@@ -29,13 +30,13 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 `js/config.js` 裡的 `apiKey` 留空時，網站會進入**示範模式**：資料只存在你自己的瀏覽器，可以先試完整流程。
 
 - 示範管理員帳號：`admin@demo.com`／`demo1234`
-- 登入後到 `#/admin` 就是管理後台
+- 後台是獨立網頁，直接開啟後台網址登入（前台沒有連結）
 
 ---
 
 ## 二、建立 Firebase（約 15 分鐘）
 
-1. 到 <https://console.firebase.google.com> → **新增專案**（名稱例如 `zvon-shop`，Google Analytics 可以不開）。
+1. 到 <https://console.firebase.google.com> → **新增專案**（Google Analytics 可以不開）。
 2. 左側 **建構 → Authentication → 開始使用 → 登入方式 → 電子郵件/密碼 → 啟用**。
 3. 左側 **建構 → Firestore Database → 建立資料庫**
    - 位置選 `asia-east1（台灣）`
@@ -49,29 +50,21 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 1. 網站上線後（或在電腦預覽時），到「會員」頁**註冊**你自己的帳號。
 2. 登入後，會員中心最下方會顯示 **會員 ID**，複製它。
 3. Firebase → Firestore → **開始集合** → 集合 ID 填 `admins` → 文件 ID 貼上你的會員 ID → 新增一個欄位 `name`（字串，填你的名字）→ 儲存。
-4. 重新整理網站，會員中心會出現「進入管理後台」。
+4. 開啟後台網址，用這個帳號登入。請把網址加入書籤，前台不會顯示連結。
 5. **第一次進後台時會自動建立商店設定**（沒有這一步顧客無法下單），請到「商店設定」填好**銀行帳號**與**LINE Pay 收款碼**並儲存。
 
 ---
 
-## 三、上傳到 GitHub Pages
+## 三、部署（GitHub Pages）
 
-1. 到 <https://github.com> 註冊或登入 → 右上角 **＋ → New repository**
-   - 名稱：`zvon`（或你喜歡的名字）
-   - 選 **Public**（免費帳號的 GitHub Pages 需要公開倉庫）→ Create repository
-2. 在倉庫頁面點 **uploading an existing file**，把整個 `zvon-website` 資料夾**裡面**的所有檔案和資料夾拖進去 → Commit changes。
-   - `.nojekyll` 是隱藏檔，Mac 在 Finder 按 `Cmd + Shift + .` 就看得到，記得一起上傳。
-3. 倉庫 **Settings → Pages → Build and deployment → Source：Deploy from a branch → Branch：main / (root) → Save**。
-4. 等 1–2 分鐘，網址會是 `https://你的帳號.github.io/zvon/`。
-5. **重要**：Firebase → Authentication → **設定 → 已授權網域 → 新增網域**，加入 `你的帳號.github.io`（以後有自訂網域也要加）。
+網站從 `main` 分支的根目錄發布，推送到 `main` 後約 1–2 分鐘生效。
 
-### 之後要改網站
+- 自訂網域寫在 `CNAME`，**不可刪除**，否則網域會失效。
+- `.nojekyll` 讓 GitHub 直接提供原始檔案。
+- 新增網域時，Firebase → Authentication → **設定 → 已授權網域**，以及 Google Cloud 的 **API 金鑰網站限制**都要加入。API 金鑰只允許正式網域，所以在自己電腦上開啟時無法登入，請用示範模式或模擬器測試。
+- `firestore.rules` 不會隨 GitHub 部署，修改後要另外貼到 Firebase 發布。規則和網站程式有關聯時，兩邊要接連更新。
 
-在 GitHub 網頁上點檔案 → 鉛筆圖示編輯 → Commit，約 1 分鐘後生效。商品、價格、銀行帳號等**日常內容都在管理後台改**，不需要動程式。
-
-### 使用自己的網域（選填）
-
-買好網域（例如 `zvon.tw`）後，在 Settings → Pages → Custom domain 填入，並依 GitHub 指示到網域商設定 DNS。記得把新網域也加進 Firebase 已授權網域。
+商品、價格、銀行帳號等**日常內容都在管理後台改**，不需要動程式。
 
 ---
 
@@ -79,10 +72,10 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 1. 顧客下單 → 訂單狀態「**待付款**」，顧客會看到匯款帳號或 LINE Pay 收款碼。
 2. 顧客付款後在訂單頁回報（末五碼、付款時間）→ 狀態變「**已通知付款**」。
-3. 你在後台核對帳戶入帳 → 按「**確認收款**」（自動扣庫存）。
+3. 你在後台核對帳戶入帳 → 按「**確認收款**」（自動扣庫存；庫存不足時會提醒，並扣到 0）。
 4. 到 7-11 交貨便／全家店到店建立寄件單（後台「複製寄件資料」可一鍵複製收件人與門市）→ 寄出後填配送編號 →「**標記已出貨**」。
 5. 顧客取貨後 →「**標記已完成**」。
-6. 逾期未付款 →「**取消訂單**」（若已扣庫存會自動補回）。
+6. 逾期未付款 →「**取消訂單**」（若已扣庫存，會補回當初實際扣掉的數量）。
 
 後台打開訂單時會**自動核對金額**（商品單價、運費、總額、顧客回報金額），有異常會用紅色提醒。
 
@@ -90,13 +83,13 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 ## 五、商品圖片
 
-**方法 A（免費，推薦）**：把照片放到 GitHub 的 `images/` 資料夾（建議先壓縮到寬 1200px 以內），在後台商品圖片欄填 `images/檔名.jpg`。
+**方法 A（免費，推薦）**：把照片放到 GitHub 的 `images/` 資料夾（建議先壓縮到寬 1200px 以內），在後台商品圖片欄填 `images/檔名.jpg`。外部圖片只接受 `https://` 開頭的網址。
 
 **方法 B（後台直接上傳）**：Firebase 升級 **Blaze 方案**（需綁信用卡，小店用量通常在免費額度內）→ 建立 Storage → 貼上 `storage.rules` → 把 `js/config.js` 的 `useStorage` 改成 `true`。開啟後顧客也能上傳付款截圖。
 
 其他可以替換的圖：
 - `images/hero.svg` 首頁主圖 → 可在後台「商店設定 → 首頁主圖」改成你的照片
-- `images/about.svg` 關於我們
+- 關於我們圖片 → 可在後台「商店設定 → 關於我們圖片」設定
 - Logo：把 logo 圖檔放 `images/logo.png`，在 `config.js` 填 `logoUrl: 'images/logo.png'`
 - `images/og.jpg`：分享到 LINE／FB 時顯示的預覽圖（建議 1200×630）
 
@@ -109,13 +102,32 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
    `{{order_no}} {{order_url}} {{customer_name}} {{customer_email}} {{customer_phone}} {{items}} {{shipping}} {{payment}} {{total}} {{note}}`
    顧客範本的收件人填 `{{customer_email}}`，店家範本填你的信箱。
 3. 把 Public Key、Service ID、兩個 Template ID 填進 `config.js` 的 `emailjs`。
+4. `index.html` 的內容安全政策（CSP）預設不允許 EmailJS，啟用時要加入：
+   - `script-src` 加 `https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js`
+   - `connect-src` 加 `https://api.emailjs.com`
 
 ---
 
 ## 安全設計說明
 
-- 網站沒有自己的伺服器，**金額驗證由 Firestore 安全規則負責**：每件商品單價必須等於資料庫售價、小計必須正確、運費依免運門檻重算、訂單編號必須連號。改網頁程式碼也無法用低價下單。
-- 一筆訂單最多 10 種商品（安全規則的限制）。
+- 網站沒有自己的伺服器，**金額驗證由 Firestore 安全規則負責**：每件商品單價必須等於資料庫售價、小計必須正確、運費依免運門檻重算、數量不可超過庫存、款式必須存在，訂單編號只能隨新訂單加 1。改網頁程式碼也無法用低價下單。
+- 一筆訂單最多 6 種商品（安全規則的運算上限）。
+- 訂單的內部備註存在 `orders/{訂單 ID}/private/admin`，只有管理員能讀取。
+- 後台網址不好猜，但這個倉庫是公開的，檔名仍找得到。真正的保護是登入與安全規則，請使用高強度密碼。
 - 管理員名單存在 Firestore 的 `admins` 集合，只能從 Firebase 主控台新增，不會出現在網站原始碼裡。
 - 訂單網址含 20 碼隨機 ID，知道網址的人才看得到該筆訂單，無法列出別人的訂單。
 - 銀行帳號、LINE Pay 收款碼存在公開的商店設定裡（顧客付款需要看到），請不要在商店設定放任何不該公開的資訊。
+- 下單不會保留庫存，庫存在後台「確認收款」時才扣除。同商品的不同款式共用同一個庫存。
+- 顧客只能在「待付款」時回報付款一次；填錯時請顧客私訊，由店家在內部備註更正。
+- 下架商品只有管理員讀得到。
+- `index.html` 設有 CSP，只允許載入本站與 Firebase、Google Fonts 的資源。更換外部服務時要同步修改。
+
+### 修改安全規則後的測試
+
+規則每次最多 1000 個運算，目前 6 種商品已接近上限。修改 `firestore.rules` 後，務必用 Firestore 模擬器重跑測試，再發布。
+
+### 金鑰外洩掃描
+
+每次推送、每週一，GitHub Actions 會用 gitleaks 掃描整個倉庫（含歷史）。設定在 `.github/workflows/gitleaks.yml` 與 `.gitleaks.toml`。
+
+掃描失敗代表可能有金鑰外洩：先到該服務**作廢並更換金鑰**，再處理程式碼。只刪掉檔案沒有用，因為歷史紀錄裡還看得到。

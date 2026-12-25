@@ -1,48 +1,9 @@
 import { CONFIG } from './config.js';
-import { dbReady, DEMO } from './db.js';
+import { DEMO, qtyByProduct } from './db.js';
+import { $, $$, esc, money, SHIP, PAY, STATUS, fmtDate, safeUrl, toast, authError, S, shippingFee, app, route, go, decode,
+  pageGuard, startRouter, render, whenProducts, watchProducts, orderItemsHTML, ordersTable, connect } from './core.js';
 
-/* ================================================================
-   共用工具
-   ================================================================ */
-export const $ = (s, el = document) => el.querySelector(s);
-export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const money = (n) => 'NT$ ' + Number(n || 0).toLocaleString('en-US');
-export const SHIP = { '711': '7-11 超商取貨', family: '全家超商取貨' };
-export const PAY = { bank: '銀行匯款', linepay: 'LINE Pay' };
-export const STATUS = { pending: '待付款', reported: '已通知付款', paid: '已確認收款', shipped: '已出貨', done: '已完成', cancelled: '已取消' };
-export const fmtDate = (iso) => { if (!iso) return '—'; const d = new Date(iso); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const SAFE_URL = /^(https?:|data:image\/|images\/|\.\/|\/)/i;
-export const safeUrl = (u) => (SAFE_URL.test(String(u || '').trim()) ? String(u).trim() : '');
-
-let toastTimer;
-export function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
-}
-export function openModal(html) {
-  $('#modalCard').innerHTML = '<button class="modal-close" aria-label="關閉">×</button>' + html;
-  $('#modal').hidden = false; document.body.style.overflow = 'hidden';
-  $('#modalCard .modal-close').onclick = closeModal;
-}
-export function closeModal() { $('#modal').hidden = true; document.body.style.overflow = ''; }
-$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
-
-export function authError(e) {
-  const m = {
-    'auth/invalid-credential': '帳號或密碼錯誤', 'auth/wrong-password': '帳號或密碼錯誤', 'auth/user-not-found': '帳號或密碼錯誤',
-    'auth/email-already-in-use': '這個 Email 已經註冊過了', 'auth/weak-password': '密碼至少需要 6 個字元',
-    'auth/invalid-email': 'Email 格式不正確', 'auth/too-many-requests': '嘗試次數太多，請稍後再試',
-    'permission-denied': '權限不足或資料驗證失敗',
-  };
-  return m[e && e.code] || (e && e.message) || '發生錯誤，請稍後再試';
-}
-
-/* ================================================================
-   狀態
-   ================================================================ */
-export const S = { db: null, user: null, products: [], productsReady: false, site: structuredClone(CONFIG.site) };
-
+const MAX_ITEMS = 6;   // 一筆訂單最多幾種商品，要和 firestore.rules 的 itemsOk 一致
 const CART_KEY = 'zvon_cart';
 export const cart = {
   get() { try { return JSON.parse(localStorage.getItem(CART_KEY)) || []; } catch { return []; } },
@@ -64,22 +25,6 @@ export const cart = {
 function updateCartBadge() {
   const n = cart.get().reduce((a, i) => a + i.qty, 0);
   const b = $('#cartCount'); b.textContent = n; b.hidden = !n;
-}
-
-export function shippingFee(subtotal, method) {
-  if (!method) return 0;
-  return subtotal >= Number(S.site.freeShippingThreshold) ? 0 : Number(S.site.shippingFees[method] ?? 0);
-}
-
-function mergeSite(remote) {
-  const base = structuredClone(CONFIG.site);
-  if (!remote) return base;
-  return { ...base, ...remote, shippingFees: { ...base.shippingFees, ...remote.shippingFees },
-    bank: { ...base.bank, ...remote.bank }, linePay: { ...base.linePay, ...remote.linePay } };
-}
-export async function reloadSite() {
-  S.site = mergeSite(await S.db.getSite().catch(() => null));
-  $('#announce').textContent = S.site.announcement || '';
 }
 
 /* ================================================================
@@ -107,31 +52,9 @@ function chrome() {
 }
 
 /* ================================================================
-   路由
+   商品更新時重畫頁面
    ================================================================ */
-const app = $('#app');
-const routes = {};
-export function route(name, fn) { routes[name] = fn; }
-export function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
-
-async function render() {
-  const raw = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  const [path] = raw.split('#');
-  const [name, ...args] = path.split('/').filter(Boolean);
-  const fn = routes[name || 'home'] || routes.home;
-  $('#mainNav').classList.remove('open');
-  $$('#mainNav a').forEach((a) => a.classList.toggle('active', decodeURIComponent(a.getAttribute('href')) === '#/' + path));
-  closeModal();
-  try { await fn(app, ...args); } catch (e) { console.error(e); app.innerHTML = `<div class="empty">頁面載入失敗：${esc(authError(e))}</div>`; }
-  const anchor = raw.split('#')[1];
-  if (anchor) document.getElementById(anchor)?.scrollIntoView(); else window.scrollTo({ top: 0, behavior: 'instant' });
-}
 let rerenderOnProducts = false;
-export const whenProducts = () => new Promise((res) => {
-  if (S.productsReady) return res();
-  const t = setInterval(() => { if (S.productsReady) { clearInterval(t); res(); } }, 50);
-});
-
 /* ================================================================
    商品卡片
    ================================================================ */
@@ -149,7 +72,7 @@ function cardHTML(p) {
    首頁
    ================================================================ */
 route('home', async (el) => {
-  await whenProducts();
+  const current = pageGuard(); await whenProducts(); if (!current()) return;
   const items = visible();
   const news = items.filter((p) => p.isNew).slice(0, 8);
   const hero = safeUrl(S.site.heroImage) || 'images/hero.svg';
@@ -182,7 +105,7 @@ route('home', async (el) => {
    商品列表
    ================================================================ */
 route('shop', async (el, cat) => {
-  await whenProducts();
+  const current = pageGuard(); await whenProducts(); if (!current()) return;
   let kw = '', sort = 'default';
   el.innerHTML = `<div class="page-head wrap"><h1>${cat === 'new' ? '新品' : esc(cat || '所有商品')}</h1></div>
     <section class="wrap" style="padding-bottom:70px">
@@ -209,7 +132,7 @@ route('shop', async (el, cat) => {
    商品頁
    ================================================================ */
 route('p', async (el, id) => {
-  await whenProducts();
+  const current = pageGuard(); await whenProducts(); if (!current()) return;
   const p = S.products.find((x) => x.id === id && x.active !== false);
   if (!p) { el.innerHTML = '<div class="empty">找不到這個商品 <br><br><a class="btn ghost sm" href="#/shop">回商品列表</a></div>'; return; }
   const imgs = (p.images || []).map(safeUrl).filter(Boolean);
@@ -259,7 +182,7 @@ function freeBar(subtotal) {
   return `<div class="free-bar">${subtotal >= th ? '已達免運門檻' : `再買 ${money(th - subtotal)} 即可免運`}<div class="bar"><i style="width:${pct}%"></i></div></div>`;
 }
 route('cart', async (el) => {
-  await whenProducts();
+  const current = pageGuard(); await whenProducts(); if (!current()) return;
   const draw = () => {
     const lines = cart.lines();
     if (!lines.length) { el.innerHTML = '<div class="page-head wrap"><h1>購物車</h1></div><div class="empty">購物車是空的<br><br><a class="btn" href="#/shop">去逛逛</a></div>'; return; }
@@ -280,8 +203,9 @@ route('cart', async (el) => {
     const keyOf = (l) => raw.findIndex((r) => r.id === l.id && r.option === l.option);
     $$('[data-d]', el).forEach((b) => b.onclick = () => {
       const l = lines[b.dataset.i]; const items = cart.get(); const it = items[keyOf(l)];
-      const max = typeof l.p.stock === 'number' ? l.p.stock : 99;
-      it.qty = Math.min(max, Math.max(1, it.qty + Number(b.dataset.d)));
+      const others = qtyByProduct(lines)[l.id] - l.qty;      // 同商品其他款式的數量，共用庫存
+      const max = typeof l.p.stock === 'number' ? l.p.stock - others : 99;
+      it.qty = Math.max(1, Math.min(max, it.qty + Number(b.dataset.d)));
       cart.set(items); draw();
     });
     $$('[data-rm]', el).forEach((b) => b.onclick = () => { const items = cart.get(); items.splice(keyOf(lines[b.dataset.rm]), 1); cart.set(items); draw(); });
@@ -294,10 +218,11 @@ route('cart', async (el) => {
    ================================================================ */
 const STORE_FINDER = { '711': 'https://emap.pcsc.com.tw/', family: 'https://www.family.com.tw/Marketing/zh/Map' };
 route('checkout', async (el) => {
-  await whenProducts();
+  const current = pageGuard(); await whenProducts(); if (!current()) return;
   const lines = cart.lines();
   if (!lines.length) { go('#/cart'); return; }
   const member = S.user ? await S.db.getMember(S.user.uid).catch(() => ({})) : {};
+  if (!current()) return;
   const d = member.defaults || {};
   const st = { ship: d.ship || '', pay: '' };
 
@@ -307,7 +232,7 @@ route('checkout', async (el) => {
       <div class="fsec"><h3><span class="n">1</span>購買人資料</h3>
         <div class="row"><div class="field"><label>姓名 *</label><input name="name" required value="${esc(d.name || member.name || '')}"></div>
         <div class="field"><label>手機 *</label><input name="phone" type="tel" inputmode="numeric" placeholder="09xxxxxxxx" required value="${esc(d.phone || '')}"></div></div>
-        <div class="field"><label>Email *</label><input name="email" type="email" required value="${esc(d.email || S.user?.email || '')}"><div class="hint">訂單確認與出貨通知會寄到這裡</div></div></div>
+        <div class="field"><label>Email *</label><input name="email" type="email" required value="${esc(d.email || S.user?.email || '')}"><div class="hint">訂單有問題時，我們會用這個 Email 聯絡你</div></div></div>
 
       <div class="fsec" id="shipping"><h3><span class="n">2</span>取貨方式</h3>
         ${Object.entries(SHIP).map(([k, v]) => `<label class="choice" data-ship="${k}"><input type="radio" name="ship" value="${k}">
@@ -363,8 +288,9 @@ route('checkout', async (el) => {
       : !st.pay ? '請選擇付款方式' : !v.agree ? '請勾選同意購物說明與隱私權政策' : '';
     if (err) { toast(err); return; }
     const now = cart.lines();       // 以最新價格與庫存再確認一次
-    if (now.length > 10) { toast('一筆訂單最多 10 種商品，請分開下單'); return; }
-    for (const l of now) if (typeof l.p.stock === 'number' && l.qty > l.p.stock) { toast(`「${l.p.name}」庫存不足`); return; }
+    if (now.length > MAX_ITEMS) { toast(`一筆訂單最多 ${MAX_ITEMS} 種商品，請分開下單`); return; }
+    const need = qtyByProduct(now);
+    for (const l of now) if (typeof l.p.stock === 'number' && need[l.id] > l.p.stock) { toast(`「${l.p.name}」庫存不足`); return; }
     const subtotal = now.reduce((a, l) => a + l.sum, 0);
     const fee = shippingFee(subtotal, st.ship);
     const order = {
@@ -430,19 +356,16 @@ export function payInfoHTML(o) {
   const lp = s.linePay;
   return `<div class="pay-box" style="text-align:center"><b>LINE Pay 付款</b><div class="amt" style="margin-top:6px">${money(o.total)}</div>
     ${safeUrl(lp.qrImage) ? `<img class="qr" src="${esc(safeUrl(lp.qrImage))}" alt="LINE Pay 收款碼">` : '<p class="muted">（店家尚未設定收款碼）</p>'}
-    ${/^https:\/\//.test(lp.link || '') ? `<a class="btn gold sm" href="${esc(lp.link)}" target="_blank" rel="noopener">開啟 LINE Pay 付款</a>` : ''}
+    ${/^https:/i.test(lp.link || '') && safeUrl(lp.link) ? `<a class="btn gold sm" href="${esc(safeUrl(lp.link))}" target="_blank" rel="noopener">開啟 LINE Pay 付款</a>` : ''}
     <p class="small muted" style="margin-bottom:0">用 LINE 掃描 QR Code，輸入金額 ${money(o.total)} 完成付款</p></div>`;
-}
-export function orderItemsHTML(o) {
-  return `<div class="mini-items">${o.items.map((i) => `<div><span>${esc(i.name)}${i.option ? `（${esc(i.option)}）` : ''} × ${i.qty}</span><span>${money(i.price * i.qty)}</span></div>`).join('')}
-    <div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><span>運費</span><span>${o.shippingFee ? money(o.shippingFee) : '免運'}</span></div>
-    <div><b>總計</b><b>${money(o.total)}</b></div></div>`;
 }
 const TRACK = { '711': 'https://eservice.7-11.com.tw/e-tracking/search.aspx', family: 'https://fmec.famiport.com.tw/FP_Entrance/QueryBox' };
 
 route('order', async (el, id, fresh) => {
+  const current = pageGuard();
   el.innerHTML = '<div class="loading">讀取訂單中…</div>';
   const o = await S.db.getOrder(id);
+  if (!current()) return;
   if (!o) { el.innerHTML = '<div class="empty">找不到這筆訂單</div>'; return; }
   const flow = ['pending', 'reported', 'paid', 'shipped', 'done'];
   const at = flow.indexOf(o.status);
@@ -451,7 +374,7 @@ route('order', async (el, id, fresh) => {
     <div class="page-head" style="padding-bottom:0">${fresh ? '<div class="en muted" style="font-size:14px">THANK YOU</div><h1>訂單已成立</h1>' : '<h1>訂單資訊</h1>'}
       <p>訂單編號 <b>#${o.no}</b>　<span class="status ${o.status}">${STATUS[o.status]}</span></p></div>
     ${o.status !== 'cancelled' ? `<div class="steps">${['下單', '通知付款', '確認收款', '已出貨', '完成'].map((t, i) => `<div class="${i <= at ? 'on' : ''}">${t}</div>`).join('')}</div>` : ''}
-    ${fresh ? `<div class="notice ok" style="margin-bottom:16px">請把這個頁面加入書籤，或到 Email 查看訂單連結，之後可隨時回來查看進度。</div>` : ''}
+    ${fresh ? `<div class="notice ok" style="margin-bottom:16px">請把這個頁面加入書籤，之後可隨時回來查看進度。</div>` : ''}
     ${o.status === 'pending' ? `<div class="notice warn">請於 <b>${due.getMonth() + 1}/${due.getDate()}</b> 前完成付款，逾期未付款的訂單將會取消。</div>${payInfoHTML(o)}
       <div class="card"><h3 style="font-size:16px">付款完成後，請回報付款資訊</h3><form id="repForm">
         ${o.payment === 'bank' ? '<div class="field"><label>匯款帳號末五碼 *</label><input name="last5" inputmode="numeric" maxlength="5" placeholder="12345"></div>' : ''}
@@ -481,7 +404,7 @@ route('order', async (el, id, fresh) => {
     if (!v.paidAt) { toast('請填寫付款時間'); return; }
     const btn = $('#repBtn'); btn.disabled = true; btn.textContent = '送出中…';
     try {
-      const report = { last5: v.last5 || '', paidAt: v.paidAt, amount: Number(v.amount) || 0, msg: (v.msg || '').slice(0, 300), at: new Date().toISOString(), proofUrl: '' };
+      const report = { last5: v.last5 || '', paidAt: v.paidAt, amount: Math.min(1e7, Math.max(0, Math.round(Number(v.amount) || 0))), msg: (v.msg || '').slice(0, 300), at: new Date().toISOString(), proofUrl: '' };
       const file = f.proof && f.proof.files[0];
       if (file) {
         if (file.size > 5 * 1024 * 1024) throw new Error('截圖檔案太大（上限 5MB）');
@@ -498,31 +421,25 @@ route('order', async (el, id, fresh) => {
    ================================================================ */
 route('account', async (el) => {
   if (!S.user) return authView(el);
+  const current = pageGuard();
   const m = await S.db.getMember(S.user.uid).catch(() => ({}));
   const [mine, local] = await Promise.all([
     S.db.myOrders(S.user.uid).catch(() => []),
     Promise.all(myLocalOrders().map((id) => S.db.getOrder(id).catch(() => null))),
   ]);
+  if (!current()) return;
   const seen = new Set(mine.map((o) => o.id));
   const all = [...mine, ...local.filter((o) => o && !seen.has(o.id))].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   el.innerHTML = `<div class="page-head wrap"><h1>會員中心</h1><p class="muted small">${esc(m.name || '')} ${esc(S.user.email)}</p></div>
   <div class="wrap" style="max-width:860px;padding-bottom:70px">
-    ${S.user.isAdmin ? '<div class="notice ok" style="margin-bottom:20px">你是管理員。<a class="link-btn" href="#/admin">進入管理後台 →</a></div>' : ''}
     <h3>我的訂單</h3>${ordersTable(all)}
     <div style="margin-top:36px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost sm" id="logoutBtn">登出</button></div>
     <p class="small muted" style="margin-top:30px">會員 ID：<code>${esc(S.user.uid)}</code>（設定管理員時會用到）</p></div>`;
-  $('#logoutBtn').onclick = async () => { await S.db.logout(); toast('已登出'); go('#/'); };
+  $('#logoutBtn').onclick = async () => { await S.db.logout(); localStorage.removeItem(MY_KEY); toast('已登出'); go('#/'); };
 });
-export function ordersTable(list, admin = false) {
-  if (!list.length) return '<div class="empty" style="padding:30px">還沒有訂單</div>';
-  return `<div class="table-wrap"><table class="table"><thead><tr><th>編號</th><th>日期</th>${admin ? '<th>顧客</th><th>付款</th>' : ''}<th>金額</th><th>狀態</th></tr></thead><tbody>
-    ${list.map((o) => `<tr class="click" data-oid="${esc(o.id)}"><td>#${o.no}</td><td>${fmtDate(o.createdAt)}</td>
-      ${admin ? `<td>${esc(o.customer.name)}</td><td>${PAY[o.payment]}</td>` : ''}<td>${money(o.total)}</td><td><span class="status ${o.status}">${STATUS[o.status]}</span></td></tr>`).join('')}
-  </tbody></table></div>`;
-}
 document.addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-oid]');
-  if (tr && !tr.closest('[data-admin]')) go('#/order/' + tr.dataset.oid);
+  if (tr) go('#/order/' + tr.dataset.oid);
 });
 
 function authView(el, mode = 'login') {
@@ -531,7 +448,7 @@ function authView(el, mode = 'login') {
   <div class="wrap auth-box"><div class="card"><form id="authForm">
     ${mode === 'register' ? '<div class="field"><label>姓名</label><input name="name" required></div>' : ''}
     <div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div>
-    ${mode !== 'reset' ? `<div class="field"><label>密碼</label><input name="pwd" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="6">${mode === 'register' ? '<div class="hint">至少 6 個字元</div>' : ''}</div>` : ''}
+    ${mode !== 'reset' ? `<div class="field"><label>密碼</label><input name="pwd" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required${mode === 'register' ? ' minlength="12"' : ''}>${mode === 'register' ? '<div class="hint">至少 12 個字元</div>' : ''}</div>` : ''}
     <button class="btn block">${mode === 'login' ? '登入' : mode === 'register' ? '註冊' : '寄送重設密碼信'}</button></form>
     <p class="small" style="text-align:center;margin:16px 0 0">
       ${mode === 'login' ? '<button class="link-btn" data-m="register">加入會員</button>　|　<button class="link-btn" data-m="reset">忘記密碼</button>' : '<button class="link-btn" data-m="login">回到登入</button>'}</p></div>
@@ -590,32 +507,29 @@ route('privacy', (el) => {
   <h2>你的權利</h2><p>你可以隨時私訊本店查詢、更正或要求刪除你的個人資料。</p>
   <h2>Cookie 與本機儲存</h2><p>本網站使用瀏覽器本機儲存空間保存購物車內容與登入狀態，不用於廣告追蹤。</p></div>`;
 });
-route('admin', async (el, ...args) => {
-  const m = await import('./admin.js');
-  return m.adminView(el, ...args);
-});
-
 /* ================================================================
    啟動
    ================================================================ */
 (async function boot() {
   chrome(); updateCartBadge();
-  $('#announce').textContent = S.site.announcement;
-  try { S.db = await dbReady; } catch (e) {
-    app.innerHTML = `<div class="empty">網站載入失敗，請重新整理。<br><span class="small">${esc(e.message)}</span></div>`; return;
-  }
-  reloadSite();
-  S.db.watchProducts((list) => {
-    S.products = list; const first = !S.productsReady; S.productsReady = true; updateCartBadge();
-    const r = location.hash.replace(/^#\/?/, '').split('/')[0];
-    if (!first && rerenderOnProducts && ['', 'home', 'shop', 'p', 'cart'].includes(r)) render();
+  $('#announce').textContent = S.site.announcement; $('#announce').style.visibility = 'hidden';   // 先保留高度，載入設定後才顯示
+  if (!(await connect())) return;
+  startRouter({
+    needSite: (name) => ['checkout', 'order'].includes(name),
+    before(path) {
+      $('#mainNav').classList.remove('open');
+      $$('#mainNav a').forEach((a) => a.classList.toggle('active', decode(a.getAttribute('href')) === '#/' + path));
+    },
+  });
+  const page = () => location.hash.replace(/^#\/?/, '').split('/')[0];
+  watchProducts(false, (redraw) => {
+    updateCartBadge();
+    if (redraw && rerenderOnProducts && ['', 'home', 'shop', 'p', 'cart'].includes(page())) render();
   });
   let authed = false;
   S.db.onAuth((u) => {
     S.user = u;
     if (!authed) { authed = true; render(); rerenderOnProducts = true; return; }
-    const r = location.hash.replace(/^#\/?/, '').split('/')[0];
-    if (['account', 'admin', 'checkout'].includes(r)) render();
+    if (['account', 'checkout'].includes(page())) render();
   });
-  window.addEventListener('hashchange', render);
 })();

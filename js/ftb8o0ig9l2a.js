@@ -1,37 +1,50 @@
 /* 管理後台：訂單、商品、商店設定 */
 import { CONFIG } from './config.js';
 import { DEMO } from './db.js';
-import { S, $, $$, esc, money, toast, openModal, closeModal, go, STATUS, SHIP, PAY, fmtDate,
-  ordersTable, orderItemsHTML, shippingFee, reloadSite, authError, safeUrl } from './app.js';
+import { S, $, $$, esc, money, toast, openModal, closeModal, go, STATUS, SHIP, PAY, fmtDate, ordersTable, orderItemsHTML,
+  shippingFee, reloadSite, authError, safeUrl, route, render, startRouter, watchProducts, whenProducts, pageGuard, connect } from './core.js';
 
+const TABS = [['orders', '訂單'], ['products', '商品'], ['settings', '商店設定']];
 let unsub = null;
 let orders = [];
 let tab = 'orders';
 let filter = 'todo';
 let keyword = '';
-window.addEventListener('hashchange', () => {
-  if (!location.hash.startsWith('#/admin') && unsub) { unsub(); unsub = null; }
-});
 
-export async function adminView(el, t) {
-  if (!S.user) {
-    el.innerHTML = '<div class="empty">請先登入管理員帳號<br><br><a class="btn" href="#/account">登入</a></div>'; return;
-  }
+function loginView(el) {
+  el.innerHTML = `<div class="page-head wrap"><h1>登入</h1></div><div class="wrap auth-box"><div class="card"><form id="authForm">
+    <div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div>
+    <div class="field"><label>密碼</label><input name="pwd" type="password" autocomplete="current-password" required></div>
+    <button class="btn block">登入</button></form></div>
+    ${DEMO ? `<p class="small muted" style="text-align:center">示範模式管理員：${esc(CONFIG.demoAdmin.email)} / ${esc(CONFIG.demoAdmin.password)}</p>` : ''}</div>`;
+  $('#authForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    const btn = $('button', e.target); btn.disabled = true;
+    try { await S.db.login(v.email.trim(), v.pwd); } catch (ex) { toast(authError(ex)); btn.disabled = false; }
+  };
+}
+
+async function adminView(el, t) {
+  if (!S.user) return loginView(el);
   if (!S.user.isAdmin) {
     el.innerHTML = `<div class="wrap prose"><div class="page-head"><h1>沒有管理權限</h1></div>
       <p>這個帳號還不是管理員。請到 Firebase 主控台 → Firestore → 建立集合 <code>admins</code>，文件 ID 填入下面這串會員 ID，欄位隨意（例如 <code>name: 你的名字</code>），儲存後重新整理此頁。</p>
       <p class="card"><code>${esc(S.user.uid)}</code></p></div>`;
     return;
   }
-  if (t) tab = t;
+  const current = pageGuard();
   /* 下單規則需要 config/site 存在：第一次進後台自動建立 */
   if (!(await S.db.getSite())) { await S.db.saveSite(siteForSave(S.site)); toast('已建立商店設定'); }
+  await whenProducts(true);
+  if (!current()) return;
+  tab = t;
 
   el.innerHTML = `<div class="page-head wrap"><h1>管理後台</h1>${DEMO ? '<p class="small muted">示範模式：資料只存在這台電腦的瀏覽器</p>' : ''}</div>
-    <div class="wrap" style="padding-bottom:70px" data-admin>
-      <div class="tabs">${[['orders', '訂單'], ['products', '商品'], ['settings', '商店設定']].map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+    <div class="wrap" style="padding-bottom:70px">
+      <div class="tabs">${TABS.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div id="adminBody"></div></div>`;
-  $$('[data-tab]', el).forEach((b) => b.onclick = () => go('#/admin/' + b.dataset.tab));
+  $$('[data-tab]', el).forEach((b) => b.onclick = () => go('#/' + b.dataset.tab));
   if (!unsub) unsub = S.db.watchAllOrders((list) => { orders = list; if (tab === 'orders' && $('#adminBody')) drawOrders(); });
   ({ orders: drawOrders, products: drawProducts, settings: drawSettings })[tab]();
 }
@@ -49,10 +62,12 @@ const FILTERS = {
   cancelled: ['已取消', (o) => o.status === 'cancelled'],
   all: ['全部', () => true],
 };
+/* 台灣時區（UTC+8）的年月，例如 2026-12 */
+const twMonth = (t) => { const d = new Date(new Date(t ?? NaN).getTime() + 8 * 36e5); return isNaN(d) ? '' : d.toISOString().slice(0, 7); };
 function drawOrders() {
   const box = $('#adminBody'); if (!box) return;
-  const month = new Date().toISOString().slice(0, 7);
-  const revenue = orders.filter((o) => ['paid', 'shipped', 'done'].includes(o.status) && String(o.createdAt).startsWith(month)).reduce((a, o) => a + o.total, 0);
+  const month = twMonth(Date.now());
+  const revenue = orders.filter((o) => ['paid', 'shipped', 'done'].includes(o.status) && twMonth(o.createdAt) === month).reduce((a, o) => a + o.total, 0);
   const cnt = (s) => orders.filter((o) => o.status === s).length;
   let list = orders.filter(FILTERS[filter][1]);
   if (keyword) list = list.filter((o) => `${o.no} ${o.customer.name} ${o.customer.phone} ${o.payReport?.last5 || ''}`.includes(keyword));
@@ -106,7 +121,7 @@ function orderModal(id) {
       ${o.trackingNo ? `<dt>配送編號</dt><dd>${esc(o.trackingNo)}</dd>` : ''}
       ${o.stockDeducted ? '<dt>庫存</dt><dd>已扣除</dd>' : ''}
     </dl>
-    <div class="field"><label>內部備註（顧客看不到）</label><textarea id="adminNote">${esc(o.adminNote || '')}</textarea></div>
+    <div class="field"><label>內部備註（顧客看不到）</label><textarea id="adminNote" disabled placeholder="讀取中…"></textarea></div>
     ${o.status === 'paid' ? '<div class="field"><label>配送編號（寄件後填寫）</label><input id="trackNo" placeholder="交貨便／店到店寄件編號"></div>' : ''}
     <div style="display:flex;flex-wrap:wrap;gap:8px">
       ${['pending', 'reported'].includes(o.status) ? '<button class="btn gold sm" data-act="paid">確認收款</button>' : ''}
@@ -116,41 +131,36 @@ function orderModal(id) {
       <button class="btn ghost sm" data-act="copy">複製寄件資料</button>
       ${o.status !== 'cancelled' && o.status !== 'done' ? '<button class="btn danger sm" data-act="cancel">取消訂單</button>' : ''}
       ${o.status === 'cancelled' ? '<button class="btn ghost sm" data-act="reopen">重新開啟</button>' : ''}
-      <a class="btn ghost sm" href="#/order/${esc(o.id)}" target="_blank">顧客訂單頁</a></div>`);
+      <a class="btn ghost sm" href="./#/order/${esc(o.id)}" target="_blank" rel="noopener">顧客訂單頁</a></div>`);
+
+  /* 備註另外讀取；讀到之前（或讀取失敗）不寫入，避免把原本的備註蓋掉 */
+  const noteEl = $('#adminNote');
+  S.db.getOrderNote(o.id).then((n) => { noteEl.value = n; noteEl.placeholder = ''; noteEl.disabled = false; })
+    .catch(() => { noteEl.placeholder = '備註讀取失敗，請重新開啟訂單'; });
 
   $$('[data-act]', $('#modalCard')).forEach((b) => b.onclick = async () => {
     const act = b.dataset.act;
-    const note = $('#adminNote').value.trim();
+    const note = noteEl.disabled ? undefined : noteEl.value.trim();
+    let short = [];
     try {
       if (act === 'copy') { await navigator.clipboard.writeText(shipText); toast('已複製寄件資料'); return; }
-      if (act === 'note') { await S.db.updateOrder(o.id, { adminNote: note }); toast('已儲存備註'); return; }
+      if (act === 'note') { if (note === undefined) { toast('備註尚未讀取完成'); return; } await S.db.saveOrderNote(o.id, note); toast('已儲存備註'); return; }
       if (act === 'paid') {
         if (issues.length && !confirm('金額檢查有異常，仍要確認收款嗎？')) return;
-        await adjustStock(o, -1);
-        await S.db.updateOrder(o.id, { status: 'paid', adminNote: note, paidConfirmedAt: new Date().toISOString(), stockDeducted: true });
+        short = await S.db.settleOrder(o.id, -1, ['pending', 'reported'], { status: 'paid', paidConfirmedAt: new Date().toISOString() }, note);
       }
-      if (act === 'shipped') await S.db.updateOrder(o.id, { status: 'shipped', adminNote: note, trackingNo: $('#trackNo').value.trim(), shippedAt: new Date().toISOString() });
-      if (act === 'done') await S.db.updateOrder(o.id, { status: 'done', adminNote: note });
+      if (act === 'shipped') await S.db.updateOrder(o.id, { status: 'shipped', trackingNo: $('#trackNo').value.trim(), shippedAt: new Date().toISOString() }, note);
+      if (act === 'done') await S.db.updateOrder(o.id, { status: 'done' }, note);
       if (act === 'cancel') {
         const reason = prompt('取消原因（顧客會看到，可留空）：', o.status === 'pending' ? '逾期未付款' : '');
         if (reason === null) return;
-        if (o.stockDeducted) await adjustStock(o, +1);
-        await S.db.updateOrder(o.id, { status: 'cancelled', cancelReason: reason.trim(), adminNote: note, stockDeducted: false });
+        await S.db.settleOrder(o.id, +1, [o.status], { status: 'cancelled', cancelReason: reason.trim() }, note);
       }
       if (act === 'reopen') await S.db.updateOrder(o.id, { status: o.payReport ? 'reported' : 'pending', cancelReason: '' });
-      toast('訂單已更新'); closeModal();
+      const names = o.items.filter((i) => short.includes(i.id)).map((i) => i.name);
+      toast(names.length ? `訂單已更新，但「${[...new Set(names)].join('」「')}」庫存不足` : '訂單已更新'); closeModal();
     } catch (e) { toast('更新失敗：' + authError(e)); }
   });
-}
-
-/* 確認收款時扣庫存、取消時補回（只處理有設定庫存數量的商品） */
-async function adjustStock(o, sign) {
-  if (sign < 0 && o.stockDeducted) return;
-  for (const i of o.items) {
-    const p = S.products.find((x) => x.id === i.id);
-    if (!p || typeof p.stock !== 'number') continue;
-    await S.db.saveProduct({ ...p, stock: Math.max(0, p.stock + sign * i.qty) });
-  }
 }
 
 /* ================================================================
@@ -279,3 +289,21 @@ function drawSettings() {
     catch (ex) { toast('儲存失敗：' + authError(ex)); }
   };
 }
+
+/* ================================================================
+   啟動
+   ================================================================ */
+for (const [k] of TABS) route(k, (el) => adminView(el, k));
+route('home', (el) => adminView(el, 'orders'));
+(async function boot() {
+  if (!(await connect())) return;
+  startRouter({ needSite: () => true });
+  $('#logoutBtn').onclick = async () => { await S.db.logout(); toast('已登出'); };
+  S.db.onAuth((u) => {
+    S.user = u; $('#logoutBtn').hidden = !u;
+    if (unsub) { unsub(); unsub = null; }
+    orders = [];
+    watchProducts(!!u?.isAdmin, (redraw) => { if (redraw && S.user?.isAdmin && tab === 'products' && $('#adminBody')) drawProducts(); });
+    render();
+  }, true);
+})();
