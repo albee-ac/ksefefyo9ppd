@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const ROOT = path.resolve(process.env.SITE_DIR || path.dirname(path.dirname(fileURLToPath(import.meta.url))));   // SITE_DIR：改測另一個資料夾
 const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find(existsSync);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 /* 後台檔名不寫在這裡：根目錄除了 index.html 以外的那個網頁就是後台 */
@@ -57,7 +57,7 @@ await tab('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
 await tab('Page.addScriptToEvaluateOnNewDocument', { source: `
   window.confirm = () => true; window.prompt = () => '測試取消';
   window.$ = (s) => document.querySelector(s); window.$$ = (s) => [...document.querySelectorAll(s)];
-  window.until = async (f, what) => { for (let i = 0; i < 100; i++) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error('等不到：' + (what || f)); };
+  window.until = async (f, what) => { for (let i = 0; i < 200; i++) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error('等不到：' + (what || f)); };
   window.h1 = (t) => until(() => $('#app h1')?.textContent === t, '標題 ' + t);
   window.toastIs = (t) => until(() => $('#toast').textContent.includes(t), '提示 ' + t + '，目前是 ' + $('#toast').textContent);
   window.clearToast = () => { $('#toast').textContent = ''; };

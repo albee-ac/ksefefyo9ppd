@@ -71,10 +71,11 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 ## 三、部署（GitHub Pages）
 
-網站從 `main` 分支的根目錄發布，推送到 `main` 後約 1–2 分鐘生效。
+推送到 `main` 後，GitHub Actions 會先跑自動測試，**全部通過才發布**，約 3–5 分鐘生效。測試失敗時網站維持原本的版本，到 repo 的 **Actions** 分頁可以看是哪一項失敗。
 
-- 自訂網域寫在 `CNAME`，**不可刪除**，否則網域會失效。
-- `.nojekyll` 讓 GitHub 直接提供原始檔案。
+- GitHub → Settings → Pages 的 **Source** 要選 **GitHub Actions**。改回「Deploy from a branch」會跳過測試直接發布。
+- 只發布網頁、`css`、`js`、`images` 和 `CNAME`。網站要用到新的資料夾時，`.github/workflows/test.yml` 的 `Pack site` 也要加上。
+- 自訂網域設定在 Settings → Pages 的 **Custom domain**，**不可清空**，否則網域會失效。
 - 新增網域時，Firebase → Authentication → **設定 → 已授權網域**，以及 Google Cloud 的 **API 金鑰網站限制**都要加入。API 金鑰只允許正式網域，所以在自己電腦上開啟時無法登入，請用示範模式或模擬器測試。
 - `firestore.rules` 不會隨 GitHub 部署，修改後要另外貼到 Firebase 發布。規則和網站程式有關聯時，兩邊要接連更新。
 
@@ -142,7 +143,7 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 ### 自動測試
 
-每次推送，GitHub Actions 會自動跑下面三種測試（`.github/workflows/test.yml`），都不會碰到正式資料。網站仍會照常發布，測試失敗時要自己決定是否退回。
+每次推送，GitHub Actions 會自動跑下面三種測試（`.github/workflows/test.yml`），都不會碰到正式資料。全部通過才會發布網站。
 
 - `node --test tests/unit.test.mjs`：金額、運費、庫存等計算（程式在 `js/logic.js`）
 - `node tests/e2e.mjs`：用 Chrome 以示範模式走一遍下單、付款、出貨、會員與後台，並檢查手機版有沒有超出畫面。需要 Node 22 以上和 Chrome

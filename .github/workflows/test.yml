@@ -1,4 +1,5 @@
-# 每次推送自動跑測試：計算、全流程（示範模式）、資料庫安全規則。都不會碰到正式資料
+# 每次推送自動跑測試：計算、全流程（示範模式）、資料庫安全規則。都不會碰到正式資料。
+# main 分支全部通過才發布網站；有一項失敗，網站就維持原本的版本
 name: test
 
 on:
@@ -8,6 +9,11 @@ on:
 
 permissions:
   contents: read
+
+# 同一分支一次只跑一個，避免舊版比新版晚發布
+concurrency:
+  group: test-${{ github.ref }}
+
 
 jobs:
   site:
@@ -19,8 +25,19 @@ jobs:
           persist-credentials: false
       - name: Unit tests
         run: node --test tests/unit.test.mjs
+      # 只發布網站需要的檔案。全流程測試直接測這一包，少了檔案也會被抓到
+      - name: Pack site
+        run: |
+          mkdir _site
+          cp -R ./*.html CNAME css js images _site/
       - name: End-to-end tests
         run: node tests/e2e.mjs
+        env:
+          SITE_DIR: _site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: _site
 
   rules:
     runs-on: ubuntu-24.04
@@ -41,3 +58,18 @@ jobs:
           cat "$RUNNER_TEMP/emulator.log"; exit 1
       - name: Security rules tests
         run: python3 tests/rules_test.py
+
+  deploy:
+    needs: [site, rules]   # 兩邊的測試都通過才會執行
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1
