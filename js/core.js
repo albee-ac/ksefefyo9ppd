@@ -48,6 +48,9 @@ export function authError(e) {
     'auth/email-already-in-use': '這個 Email 已經註冊過了', 'auth/weak-password': shortPwd, 'auth/password-does-not-meet-requirements': shortPwd,
     'auth/invalid-email': 'Email 格式不正確', 'auth/too-many-requests': '嘗試次數太多，請稍後再試',
     'permission-denied': '權限不足或資料驗證失敗',
+    'auth/popup-blocked': '瀏覽器擋住了登入視窗，請允許彈出式視窗後再試一次',
+    'auth/popup-closed-by-user': '登入視窗已關閉，尚未登入', 'auth/cancelled-popup-request': '登入視窗已關閉，尚未登入',
+    'auth/network-request-failed': '連線失敗，請檢查網路後再試一次',
   };
   return m[e && e.code] || (e && e.message) || '發生錯誤，請稍後再試';
 }

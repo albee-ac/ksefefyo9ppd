@@ -14,19 +14,13 @@ let filter = 'todo';
 let keyword = '';
 
 /* 後台只能用 Google 帳號登入，由 Google 的兩步驟驗證把關 */
-const LOGIN_ERRORS = {
-  'auth/popup-blocked': '瀏覽器擋住了登入視窗，請允許彈出式視窗後再試一次',
-  'auth/popup-closed-by-user': '登入視窗已關閉，尚未登入',
-  'auth/cancelled-popup-request': '登入視窗已關閉，尚未登入',
-  'auth/network-request-failed': '連線失敗，請檢查網路後再試一次',
-};
 function loginView(el) {
   el.innerHTML = `<div class="page-head wrap"><h1>登入</h1></div><div class="wrap auth-box"><div class="card">
     <button class="btn block" id="googleBtn">用 Google 帳號登入</button></div>
     ${DEMO ? '<p class="small muted" style="text-align:center">示範模式：按下後直接以管理員登入</p>' : ''}</div>`;
   $('#googleBtn').onclick = async (e) => {
     const btn = e.currentTarget; btn.disabled = true;
-    try { await S.db.loginGoogle(); } catch (ex) { console.error(ex); toast(LOGIN_ERRORS[ex.code] || authError(ex)); btn.disabled = false; }
+    try { await S.db.loginGoogle(); } catch (ex) { console.error(ex); toast(authError(ex)); btn.disabled = false; }
   };
 }
 function noAccessView(el) {

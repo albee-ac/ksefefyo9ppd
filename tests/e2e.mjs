@@ -138,6 +138,12 @@ try {
     $('#logoutBtn').click(); await until(() => $('.hero')); go('#/account'); await h1('會員登入'); if ($('#localOrders')) throw new Error('登出後還看得到訂單');
   }));
 
+  await test('會員用 Google 登入，只出現在登入頁', () => run(async () => {
+    go('#/account'); await h1('會員登入'); $('[data-m=register]').click(); await h1('加入會員'); if ($('#googleLogin')) throw new Error('註冊頁不該有 Google 按鈕');
+    $('[data-m=login]').click(); await h1('會員登入'); $('#googleLogin').click(); await h1('會員中心');
+    if (!$('#app').textContent.includes('Google 示範會員')) throw new Error('沒有會員姓名'); $('#logoutBtn').click(); await until(() => $('.hero'));
+  }));
+
   await open(ADMIN);
   await test('後台登入，看到待確認收款的訂單', () => run(async () => {
     $('#googleBtn').click(); await h1('管理後台'); await until(() => $$('tr[data-oid]').length === 2);

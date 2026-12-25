@@ -76,6 +76,10 @@ test('後台金額檢查', () => {
   assert.match(L.orderIssues({ ...o, payReport: { amount: 1 } }, products, site).join(), /回報金額/);
   assert.match(L.orderIssues(o, [], site).join(), /已不存在/);
 });
+test('App 內建瀏覽器不顯示 Google 登入', () => {
+  for (const ua of ['Mozilla/5.0 (iPhone) AppleWebKit/605 Safari Line/14.1.0', 'Mozilla/5.0 (iPhone) Instagram 300.0', 'Mozilla/5.0 (iPhone) [FBAN/FBIOS;FBAV/400]', 'Mozilla/5.0 (Linux; Android 14; Pixel; wv) Chrome/120']) assert.ok(L.inAppBrowser(ua), ua);
+  for (const ua of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile/15E148 Safari/604.1', 'Mozilla/5.0 (Linux; Android 14; Pixel) Chrome/120 Mobile Safari/537.36', 'Mozilla/5.0 (Macintosh) Chrome/140 Safari/537.36 Edg/140']) assert.ok(!L.inAppBrowser(ua), ua);
+});
 test('兩邊要一致的設定', () => {
   assert.match(read('firestore.rules'), new RegExp(`n >= 1 && n <= ${L.MAX_ITEMS} &&`));
   const ver = JSON.parse(read('package.json')).dependencies.firebase;

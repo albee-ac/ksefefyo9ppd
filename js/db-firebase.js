@@ -30,11 +30,18 @@ export async function createFirebaseDB() {
       C.initializeAppCheck(app, { provider: new C.ReCaptchaEnterpriseProvider(CONFIG.appCheckKey), isTokenAutoRefreshEnabled: true });
     } catch (e) { console.warn('App Check 未啟動', e); }
   }
-  /* 前台只用 Email 登入，不載入 Google 登入視窗的程式（CSP 也不允許）；後台網頁的 <html data-admin> 才載入 */
+  /* 後台網頁的 <html data-admin> 一開始就載入 Google 登入視窗的程式；前台等客人打開登入頁才載入，見 prepareGoogle */
   const auth = A.initializeAuth(app, {
     persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence],
     popupRedirectResolver: 'admin' in document.documentElement.dataset ? A.browserPopupRedirectResolver : undefined,
   });
+  const googleProvider = () => { const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return p; };
+  /* 前台的 Google 登入視窗用另一個 app 開，只有登入頁會載入，不拖慢其他頁。
+     Safari 和手機要在按下按鈕前就載好，否則視窗會被瀏覽器擋住 */
+  let googleAuth = null;
+  const prepareGoogle = () => (googleAuth ??= A.initializeAuth(initializeApp(CONFIG.firebase, 'google'), {
+    persistence: A.inMemoryPersistence, popupRedirectResolver: A.browserPopupRedirectResolver,
+  }));
   const db = F.getFirestore(app);
   let S = null;
   if (CONFIG.useStorage) S = { mod: await import(fb('storage')) };
@@ -62,7 +69,7 @@ export async function createFirebaseDB() {
     onAuth(cb, withAdmin = false) {
       return A.onAuthStateChanged(auth, async (u) => {
         if (!u) return cb(null);
-        cb({ uid: u.uid, email: u.email, googleId: googleId(u), isAdmin: withAdmin && await isAdmin(u) });
+        cb({ uid: u.uid, email: u.email, name: u.displayName || '', googleId: googleId(u), isAdmin: withAdmin && await isAdmin(u) });
       });
     },
     async register(email, pwd, name) {
@@ -70,9 +77,16 @@ export async function createFirebaseDB() {
       await setDoc(doc(db, 'members', c.user.uid), { name: name.slice(0, 100), email, createdAt: serverTimestamp() });
     },
     login: (email, pwd) => A.signInWithEmailAndPassword(auth, email, pwd),
-    loginGoogle() {   // 只有後台使用
-      const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-      return A.signInWithPopup(auth, p);
+    loginGoogle: () => A.signInWithPopup(auth, googleProvider()),   // 只有後台使用
+    prepareGoogle,
+    /* 會員用 Google 登入；第一次登入會自動建立會員資料 */
+    async loginGoogleMember() {
+      const r = await A.signInWithPopup(prepareGoogle(), googleProvider());
+      const { user } = await A.signInWithCredential(auth, A.GoogleAuthProvider.credentialFromResult(r));
+      const ref = doc(db, 'members', user.uid);
+      try {
+        if (!(await getDoc(ref)).exists()) await setDoc(ref, { name: (user.displayName || '').slice(0, 100), email: user.email, createdAt: serverTimestamp() });
+      } catch (e) { console.warn('會員資料未建立', e); }      // 已經登入成功，不要顯示成登入失敗
     },
     logout: () => A.signOut(auth),
     resetPassword: (email) => A.sendPasswordResetEmail(auth, email),

@@ -84,3 +84,6 @@ export function orderIssues(o, products, site) {
   if (o.payReport && o.payReport.amount && o.payReport.amount !== o.total) issues.push(`顧客回報金額 ${money(o.payReport.amount)} 與應付 ${money(o.total)} 不同`);
   return issues;
 }
+
+/* LINE、IG、FB 等 App 內建的瀏覽器：Google 不允許在裡面登入 */
+export const inAppBrowser = (ua) => /\bLine\/|Instagram|FBAN|FBAV|FB_IAB|\bwv\)/i.test(ua);

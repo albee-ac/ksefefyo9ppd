@@ -36,6 +36,12 @@ export function createDemoDB() {
       save('session', email); emit('auth', current());
     },
     async loginGoogle() { save('session', CONFIG.demoAdmin.email); emit('auth', current()); },   // 示範模式直接以管理員登入
+    prepareGoogle() {},
+    async loginGoogleMember() {
+      const email = 'google@demo.com', all = users();
+      if (!all[email]) { all[email] = { uid: 'u-' + rid(), pwd: rid() }; save('users', all); save('member_' + all[email].uid, { name: 'Google 示範會員', email }); }
+      save('session', email); emit('auth', current());
+    },
     async logout() { localStorage.removeItem(K + 'session'); emit('auth', null); },
     async resetPassword() {},
 
