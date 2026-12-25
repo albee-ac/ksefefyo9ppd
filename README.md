@@ -153,7 +153,7 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 規則每次最多 1000 個運算，目前 6 種商品已接近上限。修改 `firestore.rules` 後，務必重跑測試，全部通過再發布：
 
-1. 啟動 Firestore 模擬器（只在自己電腦上，不會碰到正式資料）。需要 Java 21 以上，語系要設成英文：
+1. 啟動 Firestore 模擬器（只在自己電腦上，不會碰到正式資料）。需要 Java 25 以上，語系要設成英文：
    `java -Duser.language=en -Duser.country=US -Duser.script= -jar cloud-firestore-emulator-<版本>.jar --host 127.0.0.1 --port 8085 --project_id zvon-test`
 2. 執行 `python3 tests/rules_test.py`。內容包含正常下單、竄改金額、越權讀寫，以及 6 種商品的運算餘裕。
 
