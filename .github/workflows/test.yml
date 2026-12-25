@@ -46,15 +46,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-      - name: Start Firestore emulator
+      - name: Start Firestore emulator   # 這個版本需要 Java 25
         env:
           VERSION: 1.23.0
           SHA256: 05fc86a1b77fd2c2cb145b54a23755a48fdd990699aff2916b8d560bff55867a
         run: |
           curl -sSfL -o "$RUNNER_TEMP/emulator.jar" "https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v${VERSION}.jar"
           echo "${SHA256}  $RUNNER_TEMP/emulator.jar" | sha256sum -c -
-          "$JAVA_HOME_21_X64/bin/java" -Duser.language=en -Duser.country=US -jar "$RUNNER_TEMP/emulator.jar" --host 127.0.0.1 --port 8085 --project_id zvon-test > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8085/ && exit 0; sleep 1; done
+          "$JAVA_HOME_25_X64/bin/java" -Duser.language=en -Duser.country=US -jar "$RUNNER_TEMP/emulator.jar" --host 127.0.0.1 --port 8085 --project_id zvon-test > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8085/ && exit 0; kill -0 $! || break; sleep 1; done
           cat "$RUNNER_TEMP/emulator.log"; exit 1
       - name: Security rules tests
         run: python3 tests/rules_test.py
