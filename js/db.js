@@ -37,11 +37,31 @@ const STATE_CHANGED = '訂單狀態已經變更，請重新開啟訂單再操作
 /* ---------------------------------------------------------------- */
 /*  Firebase                                                         */
 /* ---------------------------------------------------------------- */
+/* 先自己載入 reCAPTCHA，確定能用才啟動 App Check。
+   Firebase 內建的載入方式在 reCAPTCHA 被擋時（廣告阻擋程式、公司網路）會一直等，商品就讀不出來 */
+export function loadRecaptcha(ms = 3000) {
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = (ok) => { clearTimeout(timer); resolve(ok); };
+    s.src = 'https://www.google.com/recaptcha/enterprise.js?render=explicit';
+    s.async = true;
+    s.onerror = () => done(false);
+    s.onload = () => { const g = window.grecaptcha?.enterprise; if (g) g.ready(() => done(true)); else done(false); };
+    document.head.append(s);
+  });
+}
 async function createFirebaseDB() {
-  const [{ initializeApp }, A, F] = await Promise.all([
+  const [{ initializeApp }, A, F, C] = await Promise.all([
     import(fb('app')), import(fb('auth')), import(fb('firestore')),
+    CONFIG.appCheckKey ? Promise.all([import(fb('app-check')), loadRecaptcha()]).then(([m, ok]) => ok && m).catch(() => null) : null,
   ]);
   const app = initializeApp(CONFIG.firebase);
+  if (C) {
+    try {
+      C.initializeAppCheck(app, { provider: new C.ReCaptchaEnterpriseProvider(CONFIG.appCheckKey), isTokenAutoRefreshEnabled: true });
+    } catch (e) { console.warn('App Check 未啟動', e); }
+  }
   /* 前台只用 Email 登入，不載入 Google 登入視窗的程式（CSP 也不允許）；後台網頁的 <html data-admin> 才載入 */
   const auth = A.initializeAuth(app, {
     persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence],

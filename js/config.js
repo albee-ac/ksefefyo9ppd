@@ -16,6 +16,9 @@ export const CONFIG = {
     appId: '1:1039911868037:web:5f3ba33f35dc761777bbec',
   },
 
+  /* App Check（擋機器人）的 reCAPTCHA Enterprise 網站金鑰。這是公開金鑰，留空 = 不啟用。 */
+  appCheckKey: '6Lc9nlAuAAAAABPTArFKKj-0M14uxZtcQJgjia1N',
+
   /* 是否使用 Firebase Storage 上傳圖片（需要 Blaze 方案，綁卡但有免費額度）。
      false：商品圖請放在 GitHub 的 images/ 資料夾或貼圖片網址；
             顧客付款截圖改為填寫「帳號末五碼」或私訊截圖。 */
@@ -55,14 +58,12 @@ export const CONFIG = {
     paymentDeadlineDays: 3, // 下單後幾天內需付款
   },
 
-  /* ---------- 5. Email 通知（選填，用 EmailJS）----------
-     到 emailjs.com 申請後填入；留空就不寄信。 */
+  /* ---------- 5. 新訂單 Email 通知（選填，用 EmailJS）----------
+     客人下單後寄通知給店家，不會寄給客人。收件人固定寫在 EmailJS 的範本裡。留空就不寄信。 */
   emailjs: {
     publicKey: '',
     serviceId: '',
-    templateSeller: '',     // 寄給店家的新訂單通知範本
-    templateCustomer: '',   // 寄給顧客的訂單確認範本
-    sellerEmail: '',
+    templateId: '',
   },
 
   /* 示範模式的管理員帳號（只在 apiKey 留空時有用） */

@@ -192,7 +192,7 @@ function drawProducts() {
 }
 
 function productModal(p = {}) {
-  let images = [...(p.images || [])];
+  const images = [...(p.images || [])];
   openModal(`<h2 style="font-size:20px">${p.id ? '編輯商品' : '新增商品'}</h2><form id="pForm">
     <div class="field"><label>商品名稱 *</label><input name="name" required value="${esc(p.name || '')}"></div>
     <div class="row"><div class="field"><label>分類</label><select name="category">${CONFIG.categories.map((c) => `<option ${p.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>

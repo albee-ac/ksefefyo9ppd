@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { DEMO, PWD_MIN, qtyByProduct } from './db.js';
-import { $, $$, esc, money, SHIP, PAY, STATUS, fmtDate, safeUrl, toast, authError, S, shippingFee, app, route, go, decode,
+import { $, $$, esc, money, SHIP, PAY, STATUS, fmtDate, safeUrl, toast, authError, S, shippingFee, route, go, decode,
   pageGuard, startRouter, render, whenProducts, watchProducts, orderItemsHTML, ordersTable, connect } from './core.js';
 
 const MAX_ITEMS = 6;   // 一筆訂單最多幾種商品，要和 firestore.rules 的 itemsOk 一致
@@ -308,7 +308,7 @@ route('checkout', async (el) => {
       if (S.user && v.saveDefaults) S.db.saveMember(S.user.uid, { defaults: { name: order.customer.name, phone: order.customer.phone, email: order.customer.email, ship: st.ship, storeName: order.shipping.storeName, storeId: order.shipping.storeId } }).catch(() => {});
       rememberOrder(id);
       cart.clear();
-      notifyEmail({ ...order, id, no });
+      notifyShop({ ...order, id, no });
       go('#/order/' + id + '/new');
     } catch (ex) {
       console.error(ex); toast('下單失敗：' + authError(ex)); btn.disabled = false; btn.textContent = '確認下單';
@@ -321,22 +321,26 @@ const MY_KEY = 'zvon_my_orders';
 export const myLocalOrders = () => { try { return JSON.parse(localStorage.getItem(MY_KEY)) || []; } catch { return []; } };
 function rememberOrder(id) { const a = myLocalOrders().filter((x) => x !== id); a.unshift(id); localStorage.setItem(MY_KEY, JSON.stringify(a.slice(0, 30))); }
 
-/* EmailJS 訂單通知（有設定才寄） */
-async function notifyEmail(o) {
-  const ej = CONFIG.emailjs;
-  if (!ej.publicKey || !ej.serviceId) return;
+/* 新訂單 Email 通知（EmailJS，有設定才寄）。寄信失敗不影響下單。
+   金鑰是公開的，任何人都能拿去觸發寄信，所以只寄給店家：收件人固定寫在 EmailJS 的範本裡，不可由網頁決定 */
+async function notifyShop(o) {
+  const { publicKey, serviceId, templateId } = CONFIG.emailjs;
+  if (!publicKey || !serviceId || !templateId) return;
   try {
-    if (!window.emailjs) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-    window.emailjs.init({ publicKey: ej.publicKey });
-    const params = {
-      order_no: o.no, order_url: location.origin + location.pathname + '#/order/' + o.id,
-      customer_name: o.customer.name, customer_email: o.customer.email, customer_phone: o.customer.phone,
-      items: o.items.map((i) => `${i.name}${i.option ? `（${i.option}）` : ''} × ${i.qty}　${money(i.price * i.qty)}`).join('\n'),
-      shipping: `${SHIP[o.shipping.method]}　${o.shipping.storeName} ${o.shipping.storeId}`, payment: PAY[o.payment],
-      total: money(o.total), note: o.note || '—', seller_email: ej.sellerEmail,
-    };
-    if (ej.templateSeller) window.emailjs.send(ej.serviceId, ej.templateSeller, params);
-    if (ej.templateCustomer) window.emailjs.send(ej.serviceId, ej.templateCustomer, params);
+    const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({
+        service_id: serviceId, template_id: templateId, user_id: publicKey,
+        template_params: {
+          order_no: o.no, order_url: location.origin + location.pathname + '#/order/' + o.id,
+          customer_name: o.customer.name, customer_email: o.customer.email, customer_phone: o.customer.phone,
+          items: o.items.map((i) => `${i.name}${i.option ? `（${i.option}）` : ''} × ${i.qty}　${money(i.price * i.qty)}`).join('\n'),
+          shipping: `${SHIP[o.shipping.method]}　${o.shipping.storeName} ${o.shipping.storeId}`.trim(), payment: PAY[o.payment],
+          total: money(o.total), note: o.note || '—',
+        },
+      }),
+    });
+    if (!r.ok) console.warn('Email 通知失敗', r.status);
   } catch (e) { console.warn('Email 通知失敗', e); }
 }
 
@@ -503,7 +507,7 @@ route('privacy', (el) => {
   <h2>蒐集的資料</h2><ul><li>購買人姓名、手機、Email、取貨門市。</li><li>你回報的付款資訊（帳號末五碼、付款時間、付款截圖）。</li><li>會員註冊的 Email 與姓名。</li></ul>
   <p><b>本店不會蒐集、也無法取得你的完整銀行帳號、信用卡號或 LINE Pay 帳戶密碼。</b></p>
   <h2>使用目的</h2><p>僅用於訂單處理、出貨、客服聯繫與付款核對，不會提供給與訂單無關的第三方。</p>
-  <h2>資料提供對象</h2><ul><li>物流：統一超商（7-ELEVEN）、全家便利商店，用於超商取貨。</li><li>系統服務：Google Firebase（資料儲存與會員登入）。</li></ul>
+  <h2>資料提供對象</h2><ul><li>物流：統一超商（7-ELEVEN）、全家便利商店，用於超商取貨。</li><li>系統服務：Google Firebase（資料儲存與會員登入）、Google reCAPTCHA（防止機器人濫用，本網站受 reCAPTCHA 保護）。</li></ul>
   <h2>你的權利</h2><p>你可以隨時私訊本店查詢、更正或要求刪除你的個人資料。</p>
   <h2>Cookie 與本機儲存</h2><p>本網站使用瀏覽器本機儲存空間保存購物車內容與登入狀態，不用於廣告追蹤。</p></div>`;
 });

@@ -13,3 +13,11 @@ targetRules = ["gcp-api-key", "generic-api-key"]
 condition = "AND"
 paths = ['''^js/config\.js$''']
 regexes = ['''^AIzaSyAS1I1PH4fv''']
+
+# reCAPTCHA 網站金鑰（App Check 用）也是公開的，並已限制只能用在正式網域
+[[allowlists]]
+description = "reCAPTCHA site key in js/config.js"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^js/config\.js$''']
+regexes = ['''^6Lc9nlAuAAAAABPTArFKKj''']

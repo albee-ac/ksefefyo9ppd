@@ -56,6 +56,14 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 4. 重新整理後台頁面即可進入。請把網址加入書籤，前台不會顯示連結。
 5. **第一次進後台時會自動建立商店設定**（沒有這一步顧客無法下單），請到「商店設定」填好**銀行帳號**與**LINE Pay 收款碼**並儲存。
 
+### 擋機器人（App Check，選填）
+
+1. Google Cloud → 安全性 → **Fraud Defense（reCAPTCHA Enterprise）** → 建立金鑰：類型選「網路」、網域只填正式網域、不要開驗證題目。
+2. Firebase → **App Check → 應用程式** → 註冊網頁應用程式，選 Fraud Defense，貼上金鑰。
+3. 把金鑰填進 `js/config.js` 的 `appCheckKey`（公開金鑰，換金鑰時也要改 `.gitleaks.toml`）。留空就不啟用。
+
+**不要直接按「強制執行（Enforce）」**：瀏覽器擋掉 reCAPTCHA 的客人會讀不到商品。要先在 App Check 看一段時間的統計，確認未驗證的連線很少再決定。
+
 ---
 
 ## 三、部署（GitHub Pages）
@@ -100,14 +108,16 @@ GitHub Pages（免費主機）＋ Firebase（資料庫、會員登入）的品�
 
 ## 六、Email 通知（選填）
 
-1. 到 <https://www.emailjs.com> 註冊（免費每月 200 封），連接你的 Gmail。
-2. 建立兩個 Email Template（店家通知、顧客確認），內容可用這些變數：
+客人下單後寄通知給店家，**不會寄信給客人**。EmailJS 的金鑰會公開在網頁裡，如果收件人可以由網頁決定，陌生人就能用你的信箱寄信給任何人。
+
+1. 到 <https://www.emailjs.com> 註冊（免費每月 200 封），連接寄信用的 Gmail。
+2. 只建立一個 Email Template，**To Email 直接填店家信箱；To、CC、BCC、Reply To、From Name 都不要用變數**。信件標題和內容可用：
    `{{order_no}} {{order_url}} {{customer_name}} {{customer_email}} {{customer_phone}} {{items}} {{shipping}} {{payment}} {{total}} {{note}}`
-   顧客範本的收件人填 `{{customer_email}}`，店家範本填你的信箱。
-3. 把 Public Key、Service ID、兩個 Template ID 填進 `config.js` 的 `emailjs`。
-4. `index.html` 的內容安全政策（CSP）預設不允許 EmailJS，啟用時要加入：
-   - `script-src` 加 `https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js`
-   - `connect-src` 加 `https://api.emailjs.com`
+   變數都用兩個大括號；三個大括號不會過濾網頁語法，不要使用。
+3. 不要開啟範本的自動回覆（Auto-Reply），那會寄信給客人填的信箱。
+4. 把 Public Key、Service ID、Template ID 填進 `config.js` 的 `emailjs`。
+
+通知信可能有假的（任何人都能觸發），以後台看到的訂單為準。
 
 ---
 
